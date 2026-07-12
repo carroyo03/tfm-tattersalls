@@ -1,7 +1,7 @@
 # Predictive Modelling for Horse Auction Prices
 
 **Master's Thesis (TFM) — Master in Big Data Science & Artificial Intelligence**  
-*Universidad de Navarra · idealista*
+*Universidad de Navarra · idealista/data*
 
 <img alt="image" src="https://github.com/user-attachments/assets/eca69701-87ee-4140-9631-85899966c96b" width="100%" />
 Image source: Tattersalls
@@ -264,7 +264,7 @@ If you use this work, please cite:
   author = {Arroyo Lorenzo, Carlos G.},
   school = {Universidad de Navarra},
   year   = {2026},
-  note   = {Master's Thesis — Big Data Science \& AI, in collaboration with idealista}
+  note   = {Master's Thesis — Big Data Science \& AI, in collaboration with idealista/data}
 }
 ```
 
@@ -276,4 +276,4 @@ This project is released under the [MIT License](LICENSE).
 
 ---
 
-*Thesis supervised by Stella Salvatierra (Universidad de Navarra) and Daniel del Pozo Salinas (idealista).*
+*Thesis supervised by Stella Salvatierra (Universidad de Navarra) and Daniel del Pozo Salinas (idealista/data).*
