@@ -10,7 +10,7 @@ _N_BOOT = 2000
 _RS = 42
 
 
-def fairness_slice(
+def subgroup_stability_slice(
     df: pd.DataFrame,
     slice_col: str,
     metric_fn: Callable[[pd.DataFrame], float],

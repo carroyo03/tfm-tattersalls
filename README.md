@@ -43,7 +43,7 @@ Binary classifier predicting whether a catalogued lot will sell to a third party
 | Decision | Choice | Reason |
 |---|---|---|
 | **Target** | `sold_to_third_party` (binary) | Economically meaningful; vendor buyback vs. not-sold distinction driven by unobservable reserve price |
-| **Universe** | All offered lots (~18,989, withdrawn excluded) | Withdrawn lots never faced the market |
+| **Universe** | All offered lots (~18,966, withdrawn excluded) | Withdrawn lots never faced the market |
 | **Class imbalance** | ~87% positive — `class_weight='balanced'` + PR-AUC optimisation | Accuracy misleading; F1-weighted is the primary metric |
 | **Final model selected in modeling** | **Stacking ensemble (RF · XGB · LGBM · CatBoost) with LR meta-learner** | PR-AUC tied (0.938) with Random Forest; stacking wins ROC-AUC (0.6521 vs 0.6461) and calibration |
 
@@ -71,7 +71,7 @@ Raw CSV (26,076 lots)
                                                →  regression_ready       (12 selected features, Stage 2 train)
                                                →  inference_universe     (selected features, Stage 2 predict)
                  └─ notebooks/04_Modeling       →  stacking predictions + SHAP
-                      └─ notebooks/05_Model_Audit  →  fairness · calibration · RNA · drift
+                      └─ notebooks/05_Model_Audit  →  subgroup stability · calibration · RNA · drift
 ```
 
 ---
@@ -106,21 +106,28 @@ Raw CSV (26,076 lots)
 
 **Model Performance Snapshot from Modeling Run** (test OOT 2022–2025):
 
+> Verified end-to-end (fast-path, no retraining — same `leakage_fix_v1`-tagged
+> run_ids reused) on 2026-07-12. These values supersede any earlier snapshot in
+> this file's git history; if they look different from an older revision, the
+> earlier numbers were pre-leakage-fix or predate the duplicate-export-cell fix
+> in `04_Modeling`.
+
 | Stage | Metric | Value | Notes |
 |---|---|---|---|
-| Classification (Stage 1) | AUC-ROC OOT | **0.641** | Final model (stacking classifier: RF·XGB·LGBM·CB → LR meta) |
-| Classification | AUC-PR OOT | **0.928** | Primary metric given class imbalance |
-| Classification | ECE | **0.023** | Expected Calibration Error — stacking is natively well-calibrated |
-| Regression (Stage 2) | RMSE_log OOT | **1.133** | Detrended target (log_price_gns − log_year_median_price_prior) |
-| Regression | R²_log OOT | **0.270** | ~27% price variance explained by catalogue features |
-| Regression | Bias_log OOT | −0.139 | Slight underprediction — consistent with post-COVID market regime shift |
+| Classification (Stage 1) | AUC-ROC OOT | **0.616** | Final model (stacking classifier: RF·XGB·LGBM·CB → LR meta) |
+| Classification | AUC-PR OOT | **0.9214** | Primary metric given class imbalance |
+| Classification | Brier Score (val) | **0.1043** | Real Stage 1 selection criterion (min Brier) — see `04_Modeling` |
+| Classification | ECE | **0.0283** | Expected Calibration Error — stacking is natively well-calibrated |
+| Regression (Stage 2) | RMSE_log OOT | **1.1229** | Detrended target (log_price_gns − log_year_median_price_prior) |
+| Regression | R²_log OOT | **0.2821** | ~28% price variance explained by catalogue features |
+| Regression | Bias_log OOT | **−0.0192** | Slight underprediction — consistent with post-COVID market regime shift |
 
-Threshold selected by Youden's J on validation: **≈0.888**.
+Threshold selected by Youden's J on validation: **0.8746** (≈0.875).
 
 **Raw-scale benchmark vs hedonic OLS (Ridge)** (nominal GNS, OOT 2022–2025):
 
 The stacking ensemble outperforms the hedonic Ridge baseline across all raw-scale metrics.
-R²_raw is low because exp(log) amplifies upper-tail errors — the relevant metric is R²_log (0.270).
+R²_raw is low because exp(log) amplifies upper-tail errors — the relevant metric is R²_log (0.2821).
 MdAPE (~68%) better describes the typical error because MAPE is inflated by the lowest price decile
 (<2k GNS), where the model overpredicts (these are mainly retirements/liquidations, not standard market transactions).
 
@@ -151,12 +158,12 @@ clinical variables could improve auction price models beyond catalogue features 
 │   ├── 02_EDA_Analysis.ipynb           # Exploratory analysis: market, pedigree, temporal dynamics
 │   ├── 03_FeatureEngineering.ipynb     # Two-stage pipeline prep: feature engineering + 3 exports
 │   ├── 04_Modeling.ipynb               # Stage 1 classifier + Stage 2 regressor
-│   └── 05_Model_Audit.ipynb            # Model audit: fairness, calibration, SHAP, RNA paradox
+│   └── 05_Model_Audit.ipynb            # Model audit: subgroup stability, calibration, SHAP, RNA paradox
 │
 ├── src/
 │   ├── data_prep.py                    # Data loading, cleaning, parsing, bootstrap CI
 │   ├── evaluation.py                   # Discrimination, calibration, residuals, drift metrics
-│   ├── audit.py                        # Fairness slices, disparity analysis
+│   ├── audit.py                        # Subgroup stability slices, disparity analysis
 │   ├── sensors.py                      # Temporal split validation, leakage checks, invariants
 │   ├── features.py                     # Temporal target encoding (M-estimate expanding window)
 │   ├── model_wrappers.py               # Persist exact stacked final models
@@ -220,7 +227,7 @@ The remaining ~75% of price variance cannot be recovered from catalogue data alo
 
 **Temporal drift**: 80% of features show KS-test drift (p < 0.05) between 2009–2021 and 2022–2025. Model requires annual expanding-window retraining before each October sale.
 
-**Fairness slices**: Day 5 AUC-ROC = 0.47 (near-random) — model does not distinguish what sells at the tail of the sale, consistent with higher variance in end-of-sale lot quality.
+**Stability by subgroups**: Day 5 AUC-ROC = 0.47 (near-random) — model does not distinguish what sells at the tail of the sale, consistent with higher variance in end-of-sale lot quality.
 
 **RNA paradox**: ~2,462 RNA lots (13% of offered universe) represent lots that did not meet their reserve. The hurdle model correctly identifies RNA lots as having systematically lower expected prices than sold lots because `P(sold)` discounts their nominal predictions. 362 RNA lots with expected_price > P75 of sold lots are flagged as potential high-value opportunities — these are predominantly geldings on catalogue days 3–4 where reserve prices may have been set too aggressively. See §10 in `05_Model_Audit` for the full permutation-test analysis.
 
@@ -248,7 +255,7 @@ source for SHAP generation, with inline surrogate fidelity checks.
 If you use this work, please cite:
 
 ```bibtex
-@mastersthesis{arroyo2025predictive,
+@mastersthesis{arroyo2026predictive,
   title  = {Predictive Modelling for Horse Auction Prices},
   author = {Arroyo Lorenzo, Carlos G.},
   school = {Universidad de Navarra},

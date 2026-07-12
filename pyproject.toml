@@ -27,6 +27,7 @@ dependencies = [
     "pytest>=7.0",
     "joblib",
     "statsmodels",
+    "jupytext>=1.19.4",
 ]
 
 [tool.pytest.ini_options]
