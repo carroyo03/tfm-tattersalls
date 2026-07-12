@@ -4,7 +4,7 @@
 *Universidad de Navarra · idealista*
 
 <img alt="image" src="https://github.com/user-attachments/assets/eca69701-87ee-4140-9631-85899966c96b" width="100%" />
-*Image source: Tattersalls
+Image source: Tattersalls
 
 ---
 
