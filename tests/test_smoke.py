@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 import pandas as pd
 from src.evaluation import classification_discrimination, expected_calibration_error, regression_metrics
-from src.audit import fairness_slice
+from src.audit import subgroup_stability_slice
 
 class TestEvaluation(unittest.TestCase):
     def test_discrimination(self):
@@ -29,7 +29,7 @@ class TestEvaluation(unittest.TestCase):
         self.assertLess(res['rmse_log'], 0.3)
 
 class TestAudit(unittest.TestCase):
-    def test_fairness_slice(self):
+    def test_subgroup_stability_slice(self):
         # Create a larger dataset to avoid single-class bootstrap samples easily
         df = pd.DataFrame({
             'y_true': [0, 1] * 50,
@@ -41,7 +41,7 @@ class TestAudit(unittest.TestCase):
             # Pass n_boot=0 to sub-calls to avoid nested bootstrap in smoke test
             return classification_discrimination(sub_df['y_true'], sub_df['y_prob'], n_boot=0)['auc_roc']
             
-        res = fairness_slice(df, 'sex', auc_fn, min_n=10, n_boot=10)
+        res = subgroup_stability_slice(df, 'sex', auc_fn, min_n=10, n_boot=10)
         
         # Verify structure
         self.assertIsInstance(res, pd.DataFrame)
