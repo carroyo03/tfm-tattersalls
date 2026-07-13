@@ -160,6 +160,26 @@ def generate_anomaly_flags(
     univ = pd.read_parquet(univ_path)
     print(f"  Loaded universe: {len(univ)} lots")
 
+    # `sex`/`day` one-hot dummies (sex_C/F/G/H/M) do not survive the final
+    # feature-selection step in 03_FeatureEngineering, so they are never present
+    # in the exported universe/prediction parquets. Reconstruct both from
+    # clean_data.parquet (which retains the raw `sex`/`day` columns) via lot_uid,
+    # matching the exact lot_uid construction used in 03_FeatureEngineering §2.5.
+    if "day" not in univ.columns or "sex" not in univ.columns:
+        clean = pd.read_parquet("data/processed/clean_data.parquet")
+        clean = clean.copy()
+        clean["lot_uid"] = (
+            clean["sale_name"].astype(str).str.strip() + "__" +
+            clean["sale_year"].astype(str) + "__d" + clean["day"].astype(str) +
+            "__l" + clean["lot"].astype(str)
+        )
+        sex_map = {"G": "Gelding", "C": "Colt", "F": "Filly", "H": "Horse", "M": "Mare", "R": "Rig"}
+        clean["sex"] = clean["sex"].map(sex_map)
+        univ = univ.merge(clean[["lot_uid", "day", "sex"]], on="lot_uid", how="left")
+        n_unmatched = univ["sex"].isna().sum()
+        if n_unmatched:
+            print(f"  Warning: {n_unmatched} lots unmatched to clean_data.parquet for sex/day")
+
     # Compute P75 of expected_price among sold lots
     sold = univ[univ["sold_to_third_party"] == True]
     p75_sold = sold["expected_price"].quantile(0.75)
@@ -169,16 +189,6 @@ def generate_anomaly_flags(
     not_sold = univ[univ["sold_to_third_party"] == False].copy()
     flags = not_sold[not_sold["expected_price"] > p75_sold].copy()
     print(f"  RNAs above P75_sold: {len(flags)} lots ({len(flags)/len(not_sold)*100:.1f}% of all RNAs)")
-
-    # Reconstruct sex from one-hot columns if available
-    _sex_cols = ["sex_C", "sex_F", "sex_G", "sex_H", "sex_M"]
-    available_sex_cols = [c for c in _sex_cols if c in flags.columns]
-    if available_sex_cols:
-        flags["sex"] = (
-            flags[available_sex_cols].idxmax(axis=1)
-            .str.replace("sex_", "", regex=False)
-            .replace({"C": "Colt", "F": "Filly", "G": "Gelding", "H": "Horse", "M": "Mare"})
-        )
 
     # Anomaly score: how many day-MADs above the day's median?
     # MAD = Median Absolute Deviation — robust to outliers

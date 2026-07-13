@@ -590,7 +590,7 @@ for key in ["sex", "day", "sire_freq_q", "consignor_freq_q"]:
 # | Stage 1 Calibration | ECE (stacking) ≈ 0.03 — reasonably calibrated | Bins near 0.5–0.7 deserve closest scrutiny (highest decision cost) |
 # | Stage 2 RMSE | RMSE_log ≈ 1.133 — at the 1.132 baseline | Within tolerance; stacking meets benchmark across all years |
 # | Residuals by year | Check bias_ci_lo/hi above | If 2024–2025 CI doesn't straddle zero → market shift signal |
-# | Structural Subgroup Disparity Analysis: Day 5 | AUC-ROC 0.47 — essentially chance on Day 5 | Small sample (n≈350 OOT); cold-start dynamics at sale end |
+# | Structural Subgroup Disparity Analysis: Day 5 | AUC-ROC 0.55 — notably degraded on Day 5 | Small sample (n≈350 OOT); cold-start dynamics at sale end |
 # | Structural Subgroup Disparity Analysis: Colts S2 | RMSE_log 1.22 vs 1.15 overall (+6%) | High price variance + pedigree speculation harder to predict |
 # | Structural Subgroup Disparity Analysis: Cold-start AUC | NaN for some sire_freq slices | OOT slice is single-class — document power limitation in thesis |
 

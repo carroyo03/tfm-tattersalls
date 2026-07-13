@@ -231,7 +231,7 @@ The remaining ~75% of price variance cannot be recovered from catalogue data alo
 
 **Temporal drift**: 80% of features show KS-test drift (p < 0.05) between 2009–2021 and 2022–2025. Model requires annual expanding-window retraining before each October sale.
 
-**Stability by subgroups**: Day 5 AUC-ROC = 0.47 (near-random) — model does not distinguish what sells at the tail of the sale, consistent with higher variance in end-of-sale lot quality.
+**Stability by subgroups**: Day 5 AUC-ROC = 0.55 (notably degraded, n≈350 OOT) — model discriminates markedly worse at the tail of the sale, consistent with higher variance and cold-start dynamics in end-of-sale lot quality.
 
 **RNA paradox**: ~2,462 RNA lots (13% of offered universe) represent lots that did not meet their reserve. The hurdle model correctly identifies RNA lots as having systematically lower expected prices than sold lots because `P(sold)` discounts their nominal predictions. 362 RNA lots with expected_price > P75 of sold lots are flagged as potential high-value opportunities — these are predominantly geldings on catalogue days 3–4 where reserve prices may have been set too aggressively. See §10 in `05_Model_Audit` for the full permutation-test analysis.
 
