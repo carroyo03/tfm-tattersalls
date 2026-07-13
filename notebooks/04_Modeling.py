@@ -1786,7 +1786,7 @@ clf_export["prob_lgbm"]      = prob_test_lgbm
 clf_export["prob_cb"]        = prob_test_cb
 clf_export["prob_stacking"]  = prob_test_stk
 clf_export.to_parquet(ANALYSIS_DIR / "audit_clf_predictions.parquet", index=False)
-print(f"✓ audit_clf_predictions.parquet ({len(clf_export):,} rows)")
+print(f"OK: audit_clf_predictions.parquet ({len(clf_export):,} rows)")
 
 # ── 3. Stage 2 OOT predictions (regression, sold only) ──────────────
 # log_price_true = actual log_price_gns (for GNS-scale metrics)
@@ -1802,7 +1802,7 @@ reg_export["log_price_pred_lgbm"] = lgbm_best_r.predict(XR_test_sold)
 reg_export["log_price_pred_cb"]   = cb_best_r.predict(XR_test_sold)
 reg_export["log_price_pred_stacking"] = reg_best_model.predict(XR_test_sold)
 reg_export.to_parquet(ANALYSIS_DIR / "audit_reg_predictions.parquet", index=False)
-print(f"✓ audit_reg_predictions.parquet ({len(reg_export):,} rows)")
+print(f"OK: audit_reg_predictions.parquet ({len(reg_export):,} rows)")
 
 # ── 4. Universe predictions (sold + RNA, hurdle model output) ───────
 # These columns already exist on univ_df from the inference cell.
@@ -1813,7 +1813,7 @@ univ_export = univ_df[[
     "price_nominal_pred", "expected_price",
 ]].copy()
 univ_export.to_parquet(ANALYSIS_DIR / "audit_universe_predictions.parquet", index=False)
-print(f"✓ audit_universe_predictions.parquet ({len(univ_export):,} rows)")
+print(f"OK: audit_universe_predictions.parquet ({len(univ_export):,} rows)")
 
 # ── 5. Model artifacts (joblib + metadata JSON) ──────────────────────
 BEST_CLF_RUN_ID = best_run.info.run_id
@@ -1841,7 +1841,7 @@ with open(models_dir / "final_model_metadata.json", "w") as f:
         "features_reg": features_reg,
     }, f, indent=2)
 
-print(f"✓ models/stage1_final_model.joblib ({type(clf_best_artifact).__name__})")
-print(f"✓ models/stage2_final_model.joblib ({type(reg_best_model).__name__})")
-print(f"✓ models/final_model_metadata.json (source of truth)")
+print(f"OK: models/stage1_final_model.joblib ({type(clf_best_artifact).__name__})")
+print(f"OK: models/stage2_final_model.joblib ({type(reg_best_model).__name__})")
+print(f"OK: models/final_model_metadata.json (source of truth)")
 print(f"\nAll exports complete. 05_Model_Audit can now run.")

@@ -1,6 +1,6 @@
 """Stage 2 ablation: impact of including vendor buybacks in the target-encoding base.
 
-⚠ NOTE (2026-06-13): The production pipeline (03_FeatureEngineering §4) now uses
+NOTE (2026-06-13): The production pipeline (03_FeatureEngineering §4) now uses
 sold_to_third_party ONLY as the encoding base (df_price = df[sold_to_third_party]).
 Vendor buybacks are excluded because they represent reserve-not-met non-transactions.
 

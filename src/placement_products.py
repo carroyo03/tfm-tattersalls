@@ -311,4 +311,4 @@ if __name__ == "__main__":
     generate_ranking_report()
     generate_anomaly_flags()
     batch_simulate_placement()
-    print("\n✅ All products generated. Load from outputs/analyses/")
+    print("\nAll products generated. Load from outputs/analyses/")

@@ -97,7 +97,7 @@ def main() -> None:
     if sigma2_reg is None:
         rmse = reg_run.data.metrics.get("val_rmse_log", 0)
         sigma2_reg = rmse ** 2
-        print(f"⚠ val_sigma2_log not found in MLflow; using val_rmse_log² = {sigma2_reg:.4f}")
+        print(f"val_sigma2_log not found in MLflow; using val_rmse_log² = {sigma2_reg:.4f}")
 
     # ── threshold_youden: must be logged by 04_Modeling ──
     thr_youden = clf_run.data.metrics.get("threshold_youden", None)
@@ -122,12 +122,12 @@ def main() -> None:
     if sigma2_reg is None:
         missing.append("sigma2_reg")
     if missing:
-        print(f"⚠ WARNING: Missing metadata keys: {missing}. "
+        print(f"WARNING: Missing metadata keys: {missing}. "
               f"Ensure 04_Modeling.ipynb logs these to MLflow.")
     else:
-        print("✅ All metadata keys present")
+        print("All metadata keys present")
 
-    print(f"✅ Artifacts saved to {MODELS_DIR}/")
+    print(f"Artifacts saved to {MODELS_DIR}/")
     print(f"   stage1_final_model.joblib  ({clf_run.info.run_name})")
     print(f"   stage2_final_model.joblib  ({reg_run.info.run_name})")
     print(f"   final_model_metadata.json")

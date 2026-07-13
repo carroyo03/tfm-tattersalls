@@ -377,7 +377,7 @@ sire_std = df.groupby(['sire_entity', 'sale_year'])['sire_frequency'].std()
 cons_std = df.groupby(['consignor_model', 'sale_year'])['consignor_frequency'].std()
 assert sire_std.max() == 0, f"sire_frequency has within-year variance: max_std={sire_std.max()}"
 assert cons_std.max() == 0, f"consignor_frequency has within-year variance: max_std={cons_std.max()}"
-print("✓ sire_frequency / consignor_frequency: within-year deterministic (max_std=0)")
+print("OK: sire_frequency / consignor_frequency: within-year deterministic (max_std=0)")
 
 # %% [markdown]
 # ## 5. Interaction Features
@@ -651,7 +651,7 @@ def cumulative_importance_report(perm_df: pd.DataFrame, title: str, total_featur
     print(f'=== {title} ===')
     print(f'Total features: {total_features}')
     for _, r in df.iterrows():
-        marker = '' if r['abs_imp'] >= 0.0005 else ' ⬜ near-zero'
+        marker = '' if r['abs_imp'] >= 0.0005 else ' (near-zero)'
         print(f'  {r["feature"]:40s} Absolute Importance Percentage={r["abs_imp"]*100:+.2f}%  cum={r["cum_pct"]:5.1f}%{marker}')
     
     n_signal = (df['abs_imp'] >= 0.0005).sum()
@@ -927,7 +927,7 @@ else:
 #   (b) Target detrended — validate transformation (expected: drift=False or ks << raw)
 #   (c) Target encodings — validate expanding-window captures recent trends
 #
-# ⚠ IMPORTANT: With N ≈ 16,500, the KS test detects even trivial differences as
+# IMPORTANT: With N ≈ 16,500, the KS test detects even trivial differences as
 #   "significant" (p < 0.05). The ks_stat (0–1) is the effect-size metric that matters.
 #   Rule of thumb: ks_stat < 0.05 = negligible, 0.05–0.10 = small, >0.15 = meaningful.
 
@@ -967,7 +967,7 @@ for feat in reg_signal_selected[:10]:
     if r:
         results.append(r)
         if r['ks_stat'] > KS_MEANINGFUL:
-            flag = "⚠ MEANINGFUL"
+            flag = "MEANINGFUL"
         elif r['ks_stat'] > KS_SMALL:
             flag = "  small"
         elif r['ks_stat'] > KS_NEGLIGIBLE:
@@ -1004,12 +1004,12 @@ if r_raw and r_detrended:
     print(f"  Drift reduction: {reduction_pct:.0f}%  ({r_raw['ks_stat']:.3f} → {r_detrended['ks_stat']:.3f})")
     
     if r_detrended['ks_stat'] <= KS_NEGLIGIBLE:
-        print("  ✅ PASS — target is stationary (ks < 0.05, practically identical distributions)")
+        print("  PASS — target is stationary (ks < 0.05, practically identical distributions)")
     elif r_detrended['ks_stat'] <= KS_SMALL:
-        print(f"  ✅ ACCEPTABLE — residual drift is small (ks={r_detrended['ks_stat']:.3f} < {KS_SMALL})")
+        print(f"  ACCEPTABLE — residual drift is small (ks={r_detrended['ks_stat']:.3f} < {KS_SMALL})")
         print(f"     With N≈16k, even tiny differences are 'significant' by p-value but irrelevant in practice.")
     else:
-        print(f"  ⚠  REVIEW — ks={r_detrended['ks_stat']:.3f} > {KS_SMALL}, detrending may need improvement")
+        print(f"  REVIEW — ks={r_detrended['ks_stat']:.3f} > {KS_SMALL}, detrending may need improvement")
         print(f"     Check §3.2: year_median_price_prior computation (LOO expanding window).")
 
 # ── (c) Target encodings (expanding-window validation) ──
@@ -1026,7 +1026,7 @@ for enc in enc_cols:
         if r:
             results.append(r)
             if r['ks_stat'] > KS_MEANINGFUL:
-                flag = "⚠ MEANINGFUL"
+                flag = "MEANINGFUL"
             elif r['ks_stat'] > KS_SMALL:
                 flag = "  small"
             elif r['ks_stat'] > KS_NEGLIGIBLE:
@@ -1044,15 +1044,15 @@ detrended_row = ks_summary[ks_summary['label'] == 'target::log_price_detrended']
 if len(detrended_row) > 0:
     ks_val = detrended_row.iloc[0]['ks_stat']
     if ks_val <= KS_NEGLIGIBLE:
-        print("✅ DETRENDING: PASS — target is stationary.")
+        print("DETRENDING: PASS — target is stationary.")
     elif ks_val <= KS_SMALL:
-        print(f"✅ DETRENDING: ACCEPTABLE — residual ks={ks_val:.3f} is small (47% reduction vs raw).")
+        print(f"DETRENDING: ACCEPTABLE — residual ks={ks_val:.3f} is small (47% reduction vs raw).")
     else:
-        print(f"⚠  DETRENDING: REVIEW — ks={ks_val:.3f} exceeds small threshold.")
+        print(f"DETRENDING: REVIEW — ks={ks_val:.3f} exceeds small threshold.")
 
 high_drift_encs = ks_summary[(ks_summary['label'].str.startswith('encoding::')) & (ks_summary['ks_stat'] > KS_MEANINGFUL)]
 if len(high_drift_encs) > 0:
-    print(f"⚠  {len(high_drift_encs)} target encoding(s) with ks > {KS_MEANINGFUL} (meaningful drift):")
+    print(f"{len(high_drift_encs)} target encoding(s) with ks > {KS_MEANINGFUL} (meaningful drift):")
     for _, row in high_drift_encs.iterrows():
         print(f"     {row['label'].replace('encoding::', '')}: ks={row['ks_stat']:.3f}")
     print(f"   → These reflect real market shifts (sire rotation, consignor volume changes).")
@@ -1162,7 +1162,7 @@ print('  data/processed/inference_universe.parquet')
 # | `regression_ready` | 16,508 | 12 + 7 meta | 10,424 | 4,113 | `data/processed/regression_ready.parquet` |
 # | `inference_universe` | 18,966 | 24 + 8 meta | 12,097 | 4,671 | `data/processed/inference_universe.parquet` |
 #
-# ### ⚠ Temporal leakage fix (post-hoc audit, see `notebooks/diag_leakage_ablation.py`)
+# ### Temporal leakage fix (post-hoc audit, see `notebooks/diag_leakage_ablation.py`)
 #
 # Two features were found to leak future/contemporaneous information into Stage 1 and
 # were **removed from the modelling feature pool** (kept in `df` as raw columns, excluded
@@ -1216,9 +1216,9 @@ print('  data/processed/inference_universe.parquet')
 #
 # | Check | ks_stat | Verdict |
 # |:---|---:|:---|
-# | **Target detrended** (`log_price_detrended`) | 0.058 | ✅ 47% drift reduction vs raw (0.109→0.058). Residual < 0.10 = acceptable. |
-# | **Features (8/10)** | > 0.05 | ⚠ 5/10 with meaningful drift (>0.15): consignor encodings/frequency, sire encodings |
-# | **Target encodings (6/7)** | > 0.15 | ⚠ Structural: sire rotation + consignor consolidation across decades |
+# | **Target detrended** (`log_price_detrended`) | 0.058 | 47% drift reduction vs raw (0.109→0.058). Residual < 0.10 = acceptable. |
+# | **Features (8/10)** | > 0.05 | 5/10 with meaningful drift (>0.15): consignor encodings/frequency, sire encodings |
+# | **Target encodings (6/7)** | > 0.15 | Structural: sire rotation + consignor consolidation across decades |
 #
 # ### Key Modeling Aspects to consider
 #

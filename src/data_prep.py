@@ -1,4 +1,3 @@
-# Automatically extracted data preparation functions
 import datetime
 import urllib3
 import warnings

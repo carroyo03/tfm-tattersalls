@@ -30,13 +30,13 @@ def temporal_split_validator(
 
     if t_max >= v_min:
         raise AssertionError(
-            f"⚠ TEMPORAL LEAKAGE RISK: train max year ({t_max}) "
+            f"TEMPORAL LEAKAGE RISK: train max year ({t_max}) "
             f">= val min year ({v_min}). "
             f"Use an expanding-window or strict year-cutoff split."
         )
     if v_max >= o_min:
         raise AssertionError(
-            f"⚠ TEMPORAL LEAKAGE RISK: val max year ({v_max}) "
+            f"TEMPORAL LEAKAGE RISK: val max year ({v_max}) "
             f">= oot min year ({o_min}). "
             f"Use an expanding-window or strict year-cutoff split."
         )
@@ -125,7 +125,7 @@ def encoding_leakage_check(
         n_nan = int(df[encoded_col].isna().sum())
         if n_nan > 0:
             raise AssertionError(
-                f"⚠ ENCODING LEAKAGE RISK: '{encoded_col}' has {n_nan} NaN values. "
+                f"ENCODING LEAKAGE RISK: '{encoded_col}' has {n_nan} NaN values. "
                 f"All rows must have a valid encoding (use global mean as fallback)."
             )
 
@@ -140,7 +140,7 @@ def encoding_leakage_check(
             if max_std > tol:
                 worst_group = group_std.idxmax()
                 raise AssertionError(
-                    f"⚠ ENCODING LEAKAGE RISK: '{encoded_col}' has within-group "
+                    f"ENCODING LEAKAGE RISK: '{encoded_col}' has within-group "
                     f"variance (max_std={max_std:.2e}) for group "
                     f"(year={worst_group[0]}, {entity_col}={worst_group[1]}). "
                     f"All rows in the same (year, entity) must share an identical encoding."
@@ -199,7 +199,7 @@ def encoding_leakage_check(
 
             if abs(stored - expected) > tol:
                 raise AssertionError(
-                    f"⚠ ENCODING LEAKAGE RISK: '{encoded_col}' recomputation mismatch "
+                    f"ENCODING LEAKAGE RISK: '{encoded_col}' recomputation mismatch "
                     f"(year={year_val}, {entity_col}={entity_val!r}): "
                     f"stored={stored:.6f}, recomputed={expected:.6f}, "
                     f"diff={abs(stored - expected):.2e}"
