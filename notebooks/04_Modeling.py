@@ -25,7 +25,7 @@
 # ## Detrending Rationale
 #
 # Stage 2 target is **detrended**: `log_price_detrended = log_price_gns − log_year_median_price_prior`.
-# This removes the +78% nominal drift (2009–2025), letting the model focus on relative horse value.
+# This removes the +60% nominal drift (2009–2025), letting the model focus on relative horse value.
 # At prediction time, the trend is re-added: `log_price_nominal = pred_detrended + log_year_median_price_prior`.
 # See §3.2 in `03_FeatureEngineering.ipynb` for details.
 #
