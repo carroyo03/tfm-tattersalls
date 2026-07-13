@@ -1043,7 +1043,7 @@ print(f"Stacking Δ AUC-PR: {stk['AUC-PR'] - best['AUC-PR']:+.4f}")
 
 # ── Stage 2: Regression target = log_price_detrended ──
 # log_price_detrended = log_price_gns − log_year_median_price_prior
-# This removes the 78% nominal market drift, letting the model focus on
+# This removes the 60% nominal market drift, letting the model focus on
 # relative horse value. The trend is re-added at prediction time.
 # log_year_median_price_prior is available in the dataset for re-addition.
 XR_train = reg_train[features_reg]

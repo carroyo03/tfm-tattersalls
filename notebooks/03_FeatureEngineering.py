@@ -214,7 +214,7 @@ print(f'log_year_median_price_prior: range [{df["log_year_median_price_prior"].m
 
 # ── C5: Detrended target for Stage 2 regression ──
 # log_price_detrended = log_price_gns − log_year_median_price_prior
-# This removes the 78% nominal market drift (2009-2025) from the target,
+# This removes the 60% nominal market drift (2009-2025) from the target,
 # letting the model focus on relative horse value rather than absolute price level.
 df['log_price_detrended'] = df['log_price_gns'] - df['log_year_median_price_prior']
 detrended_std = df['log_price_detrended'].std()
@@ -1064,7 +1064,7 @@ if len(high_drift_encs) > 0:
 # To ensure temporal robustness and evaluate **Data Drift** between the Training set ($\le$2019) and the Out-of-Time (OOT) holdout ($\ge$2022), a comprehensive diagnostics suite using the **Kolmogorov-Smirnov (KS) Test** was executed. Due to the large sample size ($N \approx 18,966$), the evaluation relies strictly on the **effect size ($ks\_stat$)** rather than the p-value, which collapses to $0.00$ even for trivial distribution variances.
 #
 # #### 1. Target Detrending Validation
-# * **Finding:** The raw price distribution (`log_price_gns`) exhibited a baseline drift of **$ks=0.109$** driven by an aggressive $\sim$78% nominal market expansion between historical and OOT periods.
+# * **Finding:** The raw price distribution (`log_price_gns`) exhibited a baseline drift of **$ks=0.109$** driven by an aggressive $\sim$60% nominal market expansion between historical and OOT periods.
 # * **Impact:** The custom detrending transformation (`log_price_detrended = log_price_gns - log_year_median_price_prior`) successfully isolated horse quality from macroeconomic inflation, yielding a **47% drift reduction ($ks=0.058$)**. 
 # * **Conclusion:** **SUCCESS.** The residual drift is negligible ($ks < 0.1$), scientifically proving that the target has been rendered stationary for the model.
 #
@@ -1095,7 +1095,7 @@ print(f'  Class balance train: {y_tr_clf.mean()*100:.1f}% sold  |  test: {y_te_c
 assert auc_oot > 0.60, f'AUC {auc_oot:.3f} < 0.60 — review classification features'
 
 # ── Regression: temporal CV on train (validates feature signal, not market shift) ──
-# The OOT 2022-2025 has documented distributional shift (KS 80%, market +78% nominal).
+# The OOT 2022-2025 has documented distributional shift (KS 80%, market +60% nominal).
 # A smoke test measures whether features have useful signal — TimeSeriesSplit on train
 # answers that question without confusing signal with market regime change.
 
@@ -1119,7 +1119,7 @@ cv_rmse_mean = np.mean(cv_rmse_scores)
 print(f'Regression — CV RMSE (TimeSeriesSplit-4, train): {cv_rmse_mean:.4f}  (threshold: <1.1)')
 rmse = cv_rmse_mean  # defined here for the final summary
 # Threshold <1.1 ≡ R²>25% in temporal CV. <1.0 (R²>38%) excessive for equine auction
-# with nominal drift +78% and near-total rotation of top sires (EDA §5, §6).
+# with nominal drift +60% and near-total rotation of top sires (EDA §5, §6).
 assert cv_rmse_mean < 1.1, f'CV RMSE {cv_rmse_mean:.3f} > 1.1 — features lack sufficient signal for regression'
 
 # OOT reported as diagnostic (no assert — known limitation of distributional shift)
