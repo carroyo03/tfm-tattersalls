@@ -27,8 +27,9 @@ notebooks/best_run_ids.json
 # Repomix
 repomix*
 
-# Local docs
-docs/
+# Local docs (track only README evidence images)
+docs/*
+!docs/images/
 
 # ── Data (too large / sensitive for version control) ──────────────────────────
 data/
@@ -45,8 +46,9 @@ notebooks/catboost_info/
 # ── Outputs (all regenerable from notebooks) ─────────────────────────────────
 outputs/
 
-# ── Thesis document (submitted separately) ────────────────────────────────────
-thesis_memory/
+# ── Thesis document (submitted separately; track only MLOps ADR) ───────────────
+thesis_memory/*
+!thesis_memory/databricks_mlops_architecture.md
 
 # Tasks
 tasks/
