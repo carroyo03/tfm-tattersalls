@@ -388,3 +388,60 @@ def test_full_local_parquet_parity_1e12(tmp_path: Path) -> None:
                 assert (got_aligned[col].astype(str) == ref_aligned[col].astype(str)).all(), (
                     f"{label}.{col} string mismatch"
                 )
+
+
+def test_clean_raw_lots_nullable_boolean_masks_for_np_select(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_select = np.select
+    select_calls = 0
+
+    def strict_select(condlist, choicelist, default=0):
+        nonlocal select_calls
+        select_calls += 1
+        for i, cond in enumerate(condlist):
+            if not isinstance(cond, np.ndarray) or cond.dtype != np.bool_:
+                raise TypeError(
+                    f"invalid entry {i} in condlist: should be boolean ndarray"
+                )
+        return real_select(condlist, choicelist, default=default)
+
+    monkeypatch.setattr(np, "select", strict_select)
+
+    nullable_series = pd.Series([True, False, pd.NA], dtype="boolean")
+    converted = nullable_series.fillna(False).to_numpy(dtype=bool)
+    assert isinstance(converted, np.ndarray)
+    assert converted.dtype == np.bool_
+    np.testing.assert_array_equal(
+        np.select([converted], ["yes"], default="no"),
+        np.array(["yes", "no", "no"]),
+    )
+    select_calls = 0
+
+    cols = [
+        "Day", "Lot", "Name", "Sex", "Colour", "Sire", "Dam", "Year Foaled", "Date Foaled",
+        "Grandsire", "Damsire", "Covered by", "Consignor", "Purchaser", "Price (gns)",
+        "Stabling", "Año Subasta", "Nombre Subasta", "Price (€)", "ORIG",
+        "SIRE_N", "DAM_N", "SIREDAM_N", "BREEDER_N",
+    ]
+    rows = [
+        (1, "1", "ALPHA (GB)", "C", "B", "SIRE_A (GB)", "DAM_A", 2019, "15/02/2019", "GS_A", "DS_A", "", "CONSIGNOR_1", "Lot Withdrawn", "", "", 2022, "Autumn HIT", "", "2019-SIRE_A-DAM_A", "SIRE_A", "DAM_A", "DS_A", "CONSIGNOR_1"),
+        (1, "2", "BETA (IRE)", "F", "Ch", "SIRE_B (IRE)", "DAM_B", 2019, "10/03/2019", "GS_B", "DS_B", "", "CONSIGNOR_2", "Lot Not Sold", "-", "", 2022, "Autumn HIT", "", "2019-SIRE_B-DAM_B", "SIRE_B", "DAM_B", "DS_B", "CONSIGNOR_2"),
+        (2, "3", "GAMMA (GB)", "G", "Gr", "SIRE_A (GB)", "DAM_C", 2019, "01/04/2019", "GS_A", "DS_A", "", "CONSIGNOR_1", "Vendor", "20.000", "", 2022, "Autumn HIT", "24000", "2019-SIRE_A-DAM_C", "SIRE_A", "DAM_C", "DS_A", "CONSIGNOR_1"),
+        (2, "4", "DELTA (GB)", "C", "B", "SIRE_C (GB)", "DAM_A", 2019, "05/05/2019", "GS_C", "DS_B", "", "CONSIGNOR_2", "Buyer 1", "10.000", "", 2022, "Autumn HIT", "12000", "2019-SIRE_C-DAM_A", "SIRE_C", "DAM_A", "DS_B", "CONSIGNOR_2"),
+        (3, "5", "EPSILON (FR)", "F", "B", "SIRE_A (GB)", "DAM_D", 2019, "12/02/2019", "GS_A", "DS_C", "", "CONSIGNOR_1", pd.NA, None, "", 2022, "Autumn HIT", "", "2019-SIRE_A-DAM_D", "SIRE_A", "DAM_D", "DS_C", "CONSIGNOR_1"),
+        (3, "6", "ZETA (GB)", "G", "Gr", "SIRE_D (GB)", "DAM_B", 2019, "20/03/2019", "GS_D", "DS_A", "", "CONSIGNOR_3", None, "", "", 2022, "Autumn HIT", "", "2019-SIRE_D-DAM_B", "SIRE_D", "DAM_B", "DS_A", "CONSIGNOR_3"),
+    ]
+    raw_df = pd.DataFrame(rows, columns=cols)
+    raw_df["Purchaser"] = raw_df["Purchaser"].astype("string")
+
+    clean_df = clean_raw_lots(raw_df)
+    assert select_calls >= 1
+    assert clean_df["sale_outcome"].tolist() == [
+        "withdrawn",
+        "not_sold",
+        "vendor_buyback",
+        "sold_to_third_party",
+        "other_or_inconsistent",
+        "other_or_inconsistent",
+    ]

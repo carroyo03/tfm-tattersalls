@@ -218,11 +218,16 @@ def clean_raw_lots(raw_df: pd.DataFrame) -> pd.DataFrame:
     not_sold_mask = df["purchaser"].eq("Lot Not Sold").fillna(False)
     vendor_mask = df["purchaser"].eq("Vendor").fillna(False)
     sold_to_third_party_mask = (
-        ~withdrawn_mask & ~not_sold_mask & ~vendor_mask
-    ) & df["price_gns"].notna()
+        (~withdrawn_mask & ~not_sold_mask & ~vendor_mask) & df["price_gns"].notna()
+    ).fillna(False)
 
     df["sale_outcome"] = np.select(
-        [withdrawn_mask, not_sold_mask, vendor_mask, sold_to_third_party_mask],
+        [
+            withdrawn_mask.fillna(False).to_numpy(dtype=bool),
+            not_sold_mask.fillna(False).to_numpy(dtype=bool),
+            vendor_mask.fillna(False).to_numpy(dtype=bool),
+            sold_to_third_party_mask.fillna(False).to_numpy(dtype=bool),
+        ],
         ["withdrawn", "not_sold", "vendor_buyback", "sold_to_third_party"],
         default="other_or_inconsistent",
     )
