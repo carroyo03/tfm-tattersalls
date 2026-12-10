@@ -187,17 +187,49 @@ def test_cli_prep_and_features_end_to_end_local(
 
 def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
     sql_calls: list[str] = []
-    fe_calls: list[tuple[str, str]] = []
+    fe_calls: list[tuple[str, str, list[str], str | None]] = []
+    lookup_records: list[dict[str, object]] = []
+    training_spine_schemas: list[object] = []
+
+    class FakeDataType:
+        pass
+
+    class FakeDateType(FakeDataType):
+        pass
+
+    class FakeStringType(FakeDataType):
+        pass
+
+    class FakeDoubleType(FakeDataType):
+        pass
+
+    class FakeLongType(FakeDataType):
+        pass
+
+    class FakeStructField:
+        def __init__(self, name: str, dataType: FakeDataType, nullable: bool = True) -> None:
+            self.name = name
+            self.dataType = dataType
+            self.nullable = nullable
+
+    class FakeStructType:
+        def __init__(self, fields: list[FakeStructField]) -> None:
+            self.fields = fields
+
+    def _infer_dtype(series: pd.Series) -> FakeDataType:
+        if pd.api.types.is_integer_dtype(series):
+            return FakeLongType()
+        if pd.api.types.is_float_dtype(series):
+            return FakeDoubleType()
+        return FakeStringType()
 
     class FakeSparkDF:
-        def __init__(self, pdf: pd.DataFrame) -> None:
+        def __init__(self, pdf: pd.DataFrame, schema: FakeStructType) -> None:
             self._pdf = pdf
+            self.schema = schema
             self.write = types.SimpleNamespace(
                 mode=lambda m: types.SimpleNamespace(saveAsTable=lambda fqn: None)
             )
-
-        def withColumn(self, col: str, expr: object) -> "FakeSparkDF":  # noqa: N802
-            return self
 
         def toPandas(self) -> pd.DataFrame:  # noqa: N802
             return self._pdf.copy()
@@ -217,21 +249,64 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
         def sql(self, query: str) -> None:
             sql_calls.append(query)
 
-        def createDataFrame(self, df: pd.DataFrame) -> FakeSparkDF:  # noqa: N802
-            return FakeSparkDF(df)
+        def createDataFrame(
+            self, df: pd.DataFrame, schema: FakeStructType | None = None
+        ) -> FakeSparkDF:  # noqa: N802
+            resolved_schema = schema or FakeStructType(
+                [FakeStructField(col, _infer_dtype(df[col]), nullable=True) for col in df.columns]
+            )
+            return FakeSparkDF(df, resolved_schema)
 
     class FakeFEClient:
-        def create_table(self, name: str, primary_keys, timeseries_keys=None, df=None, description="") -> None:
-            fe_calls.append(("create_table", name))
+        def create_table(
+            self,
+            name: str,
+            primary_keys,
+            df=None,
+            timeseries_column=None,
+            partition_columns=None,
+            schema=None,
+            description="",
+            tags=None,
+        ) -> None:
+            pk_list = [primary_keys] if isinstance(primary_keys, str) else list(primary_keys)
+            if timeseries_column is not None and timeseries_column not in pk_list:
+                raise ValueError(
+                    f"Timeseries column '{timeseries_column}' is not in primary_keys. "
+                    "Timeseries columns must be primary keys."
+                )
+            tbl_schema = schema or df.schema
+            field_map = {f.name: f for f in tbl_schema.fields}
+            for pk in pk_list:
+                assert pk in field_map, f"Missing primary key {pk} in schema"
+                assert field_map[pk].nullable is False, f"PK {pk} must have nullable=False"
+            if timeseries_column is not None:
+                assert isinstance(field_map[timeseries_column].dataType, FakeDateType), (
+                    f"Timeseries column {timeseries_column} must be DateType"
+                )
+            fe_calls.append(("create_table", name, pk_list, timeseries_column))
             fake_catalog.existing.add(name)
 
         def write_table(self, name: str, df=None, mode="overwrite") -> None:
-            fe_calls.append(("write_table", name))
+            field_map = {f.name: f for f in df.schema.fields}
+            assert any(f.nullable is False for f in field_map.values())
+            fe_calls.append(("write_table", name, [], None))
 
         def create_training_set(self, df, feature_lookups, label=None):
+            training_spine_schemas.append(df.schema)
             pdf = df.toPandas()
-            pdf["sire_target_enc"] = [np.nan] * len(pdf)
-            return types.SimpleNamespace(load_df=lambda: FakeSparkDF(pdf))
+            for fl in feature_lookups:
+                lookup_records.append(
+                    {
+                        "table_name": fl.table_name,
+                        "feature_names": fl.feature_names,
+                        "lookup_key": fl.lookup_key,
+                        "timestamp_lookup_key": fl.timestamp_lookup_key,
+                    }
+                )
+                for feat in fl.feature_names:
+                    pdf[feat] = [np.nan] * len(pdf) if feat == "sire_target_enc" else [1.12] * len(pdf)
+            return types.SimpleNamespace(load_df=lambda: FakeSparkDF(pdf, df.schema))
 
     class FakeFeatureLookup:
         def __init__(self, table_name, feature_names, lookup_key, timestamp_lookup_key=None) -> None:
@@ -243,7 +318,13 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
     fake_pyspark = types.ModuleType("pyspark")
     fake_pyspark_sql = types.ModuleType("pyspark.sql")
     fake_pyspark_sql.SparkSession = object
-    fake_pyspark_sql.functions = types.SimpleNamespace(to_date=lambda x: x, col=lambda x: x)
+    fake_pyspark_sql_types = types.ModuleType("pyspark.sql.types")
+    fake_pyspark_sql_types.StructType = FakeStructType
+    fake_pyspark_sql_types.StructField = FakeStructField
+    fake_pyspark_sql_types.DateType = FakeDateType
+    fake_pyspark_sql_types.StringType = FakeStringType
+    fake_pyspark_sql_types.DoubleType = FakeDoubleType
+    fake_pyspark_sql_types.LongType = FakeLongType
     fake_db = types.ModuleType("databricks")
     fake_fe = types.ModuleType("databricks.feature_engineering")
     fake_fe.FeatureEngineeringClient = FakeFEClient
@@ -251,6 +332,7 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setitem(sys.modules, "pyspark", fake_pyspark)
     monkeypatch.setitem(sys.modules, "pyspark.sql", fake_pyspark_sql)
+    monkeypatch.setitem(sys.modules, "pyspark.sql.types", fake_pyspark_sql_types)
     monkeypatch.setitem(sys.modules, "databricks", fake_db)
     monkeypatch.setitem(sys.modules, "databricks.feature_engineering", fake_fe)
 
@@ -270,11 +352,17 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
     fqn2 = io.publish_feature_table(
         tbl_df, "feat_sire_yearly", primary_keys=["sire_entity"], timeseries_key="effective_date"
     )
+    market_df = pd.DataFrame({"sale_year": [2020], "gbp_eur_rate": [1.12]})
+    fqn_market = io.publish_feature_table(
+        market_df, "feat_market_yearly", primary_keys=["sale_year"], timeseries_key=None
+    )
     assert fqn1 == "workspace.tattersalls_dev.feat_sire_yearly"
     assert fqn2 == fqn1
+    assert fqn_market == "workspace.tattersalls_dev.feat_market_yearly"
     assert fe_calls == [
-        ("create_table", "workspace.tattersalls_dev.feat_sire_yearly"),
-        ("write_table", "workspace.tattersalls_dev.feat_sire_yearly"),
+        ("create_table", "workspace.tattersalls_dev.feat_sire_yearly", ["sire_entity", "effective_date"], "effective_date"),
+        ("write_table", "workspace.tattersalls_dev.feat_sire_yearly", [], None),
+        ("create_table", "workspace.tattersalls_dev.feat_market_yearly", ["sale_year"], None),
     ]
 
     with pytest.raises(ValueError, match="null values"):
@@ -285,10 +373,33 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
             timeseries_key="effective_date",
         )
 
-    spine = pd.DataFrame({"lot_uid": ["L1"], "sire_entity": ["COLD_SIRE"], "sale_date": [pd.Timestamp("2020-01-01").date()]})
+    with pytest.raises(ValueError, match="null values"):
+        io.publish_feature_table(
+            pd.DataFrame({"sire_entity": ["SIRE_A"], "effective_date": [None], "x": [1.0]}),
+            "feat_sire_yearly",
+            primary_keys=["sire_entity"],
+            timeseries_key="effective_date",
+        )
+
+    spine = pd.DataFrame(
+        {
+            "lot_uid": ["L1"],
+            "sire_entity": ["COLD_SIRE"],
+            "sale_year": [2020],
+            "sale_date": [pd.Timestamp("2020-01-01").date()],
+        }
+    )
     res = io.lookup_pit_features(
         spine,
         [
+            {
+                "table_name": "feat_market_yearly",
+                "lookup_key": "sale_year",
+                "timestamp_lookup_key": None,
+                "timeseries_key": None,
+                "feature_names": ["gbp_eur_rate"],
+                "default_values": {},
+            },
             {
                 "table_name": "feat_sire_yearly",
                 "lookup_key": "sire_entity",
@@ -296,10 +407,27 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
                 "timeseries_key": "effective_date",
                 "feature_names": ["sire_target_enc"],
                 "default_values": {"sire_target_enc": 9.375},
-            }
+            },
         ],
     )
     assert res["sire_target_enc"].iloc[0] == pytest.approx(9.375)
+    assert res["gbp_eur_rate"].iloc[0] == pytest.approx(1.12)
+    assert lookup_records == [
+        {
+            "table_name": "workspace.tattersalls_dev.feat_market_yearly",
+            "feature_names": ["gbp_eur_rate"],
+            "lookup_key": "sale_year",
+            "timestamp_lookup_key": None,
+        },
+        {
+            "table_name": "workspace.tattersalls_dev.feat_sire_yearly",
+            "feature_names": ["sire_target_enc"],
+            "lookup_key": "sire_entity",
+            "timestamp_lookup_key": "sale_date",
+        },
+    ]
+    spine_field_map = {f.name: f for f in training_spine_schemas[0].fields}
+    assert isinstance(spine_field_map["sale_date"].dataType, FakeDateType)
 
 
 def test_full_local_parquet_parity_1e12(tmp_path: Path) -> None:

@@ -761,11 +761,11 @@ def run_features(io: PlatformIO) -> dict[str, Any]:
 
     published: dict[str, str] = {}
     pk_map = {
-        "feat_sire_yearly": (["sire_entity"], "effective_date"),
-        "feat_dam_yearly": (["dam_entity"], "effective_date"),
-        "feat_consignor_yearly": (["consignor_model"], "effective_date"),
-        "feat_damsire_yearly": (["damsire_entity"], "effective_date"),
-        "feat_country_yearly": (["horse_name_country"], "effective_date"),
+        "feat_sire_yearly": (["sire_entity", "effective_date"], "effective_date"),
+        "feat_dam_yearly": (["dam_entity", "effective_date"], "effective_date"),
+        "feat_consignor_yearly": (["consignor_model", "effective_date"], "effective_date"),
+        "feat_damsire_yearly": (["damsire_entity", "effective_date"], "effective_date"),
+        "feat_country_yearly": (["horse_name_country", "effective_date"], "effective_date"),
         "feat_market_yearly": (["sale_year"], None),
     }
     for tbl_name, tbl_df in tables.items():

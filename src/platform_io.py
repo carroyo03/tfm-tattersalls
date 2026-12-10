@@ -138,14 +138,41 @@ class PlatformIO:
 
         return FeatureEngineeringClient()
 
-    def _to_spark_df(self, df: pd.DataFrame) -> Any:
+    def _to_spark_df(
+        self,
+        df: pd.DataFrame,
+        non_nullable_cols: set[str] | None = None,
+        date_cols: set[str] | None = None,
+    ) -> Any:
         """Convert a Pandas DataFrame to Spark DataFrame safely."""
         spark = self._get_spark()
         df_safe = df.copy()
+        date_set = date_cols or set()
+        non_null_set = non_nullable_cols or set()
+
         for col in df_safe.columns:
             if isinstance(df_safe[col].dtype, pd.CategoricalDtype):
                 df_safe[col] = df_safe[col].astype(object)
-        return spark.createDataFrame(df_safe)
+            if col in date_set:
+                df_safe[col] = pd.to_datetime(df_safe[col]).dt.date
+
+        if not non_null_set and not date_set:
+            return spark.createDataFrame(df_safe)
+
+        from pyspark.sql.types import DateType, StructField, StructType
+
+        base_schema = spark.createDataFrame(df_safe).schema
+        strict_schema = StructType(
+            [
+                StructField(
+                    f.name,
+                    DateType() if f.name in date_set else f.dataType,
+                    nullable=(f.name not in non_null_set),
+                )
+                for f in base_schema.fields
+            ]
+        )
+        return spark.createDataFrame(df_safe, schema=strict_schema)
 
     def ensure_uc_namespace(self) -> None:
         """Idempotently ensure target storage namespaces exist."""
@@ -209,34 +236,40 @@ class PlatformIO:
         description: str = "",
     ) -> str:
         """Publish a Feature Table locally as Parquet or in UC Feature Store."""
-        for pk in primary_keys:
+        effective_pks = list(primary_keys)
+        if timeseries_key is not None and timeseries_key not in effective_pks:
+            effective_pks.append(timeseries_key)
+
+        for pk in effective_pks:
             if df[pk].isna().any():
+                if pk == timeseries_key:
+                    raise ValueError(
+                        f"Timeseries key '{timeseries_key}' for '{table_name}' contains null values."
+                    )
                 raise ValueError(f"Primary key '{pk}' for '{table_name}' contains null values.")
-        if timeseries_key is not None and df[timeseries_key].isna().any():
-            raise ValueError(
-                f"Timeseries key '{timeseries_key}' for '{table_name}' contains null values."
-            )
 
         if self.config.execution_mode == "local":
             return self.write_table(df, table_name)
 
-        from pyspark.sql import functions as F
-
         spark = self._get_spark()
         fe = self.get_feature_engineering_client()
         fqn = self.config.table_fqn(table_name)
-        sdf = self._to_spark_df(df)
-        if timeseries_key is not None:
-            sdf = sdf.withColumn(timeseries_key, F.to_date(F.col(timeseries_key)))
+        sdf = self._to_spark_df(
+            df,
+            non_nullable_cols=set(effective_pks),
+            date_cols={timeseries_key} if timeseries_key is not None else None,
+        )
 
         if not spark.catalog.tableExists(fqn):
-            fe.create_table(
-                name=fqn,
-                primary_keys=primary_keys,
-                timeseries_keys=timeseries_key,
-                df=sdf,
-                description=description,
-            )
+            create_kwargs: dict[str, Any] = {
+                "name": fqn,
+                "primary_keys": effective_pks,
+                "df": sdf,
+                "description": description,
+            }
+            if timeseries_key is not None:
+                create_kwargs["timeseries_column"] = timeseries_key
+            fe.create_table(**create_kwargs)
         else:
             fe.write_table(name=fqn, df=sdf, mode="overwrite")
         return fqn
@@ -322,17 +355,22 @@ class PlatformIO:
         from databricks.feature_engineering import FeatureLookup
 
         fe = self.get_feature_engineering_client()
-        feature_lookups = [
-            FeatureLookup(
-                table_name=self.config.table_fqn(lkp["table_name"]),
-                feature_names=list(lkp["feature_names"]),
-                lookup_key=lkp["lookup_key"],
-                timestamp_lookup_key=lkp.get("timestamp_lookup_key"),
-            )
-            for lkp in lookups
-        ]
+        feature_lookups = []
+        ts_lookup_cols: set[str] = set()
+        for lkp in lookups:
+            fl_kwargs: dict[str, Any] = {
+                "table_name": self.config.table_fqn(lkp["table_name"]),
+                "feature_names": list(lkp["feature_names"]),
+                "lookup_key": lkp["lookup_key"],
+            }
+            ts_lookup = lkp.get("timestamp_lookup_key")
+            if ts_lookup is not None:
+                fl_kwargs["timestamp_lookup_key"] = ts_lookup
+                ts_lookup_cols.add(ts_lookup)
+            feature_lookups.append(FeatureLookup(**fl_kwargs))
+
         training_set = fe.create_training_set(
-            df=self._to_spark_df(spine_df),
+            df=self._to_spark_df(spine_df, date_cols=ts_lookup_cols or None),
             feature_lookups=feature_lookups,
             label=None,
         )
