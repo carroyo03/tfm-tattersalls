@@ -1,8 +1,8 @@
 """CLI entrypoints packaged in the wheel for Databricks python_wheel_task stages.
 
-`tfm-prep` and `tfm-features` run the Spec 02 data-prep and PIT Feature Store
-pipeline; `tfm-leakage-gate`, `tfm-train`, and `tfm-audit` remain smoke stages
-until Spec 03.
+`tfm-prep`, `tfm-features`, and `tfm-leakage-gate` run the Specs 02-03
+pipeline stages; `tfm-train` and `tfm-audit` remain smoke stages until
+Specs 04 and 05.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import argparse
 from collections.abc import Sequence
 
 from src.pipeline_data import run_features, run_prep
+from src.pipeline_leakage_gate import run_leakage_gate
 from src.platform_io import VALID_EXECUTION_MODES, PlatformConfig, PlatformIO
 
 
@@ -104,8 +105,16 @@ def features_main(argv: Sequence[str] | None = None) -> int:
 
 
 def leakage_gate_main(argv: Sequence[str] | None = None) -> int:
-    """Entrypoint for the temporal leakage gate stage (`tfm-leakage-gate`)."""
-    return _run_smoke_stage("leakage-gate", argv)
+    """Entrypoint for the blocking temporal leakage gate stage (`tfm-leakage-gate`)."""
+    config = parse_platform_config("leakage-gate", argv)
+    io = PlatformIO(config)
+    summary = run_leakage_gate(io)
+    print(
+        f"[tfm-leakage-gate] ok | mode={config.execution_mode} | "
+        f"gates_passed={summary['gates_passed']} | "
+        f"spine={summary['spine_rows']}"
+    )
+    return 0
 
 
 def train_main(argv: Sequence[str] | None = None) -> int:

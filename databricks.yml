@@ -94,6 +94,7 @@ resources:
         - task_key: train
           depends_on:
             - task_key: leakage_gate
+          run_if: ALL_SUCCESS
           environment_key: default_serverless
           python_wheel_task:
             package_name: tfm_tattersalls
@@ -110,6 +111,7 @@ resources:
         - task_key: audit
           depends_on:
             - task_key: train
+          run_if: ALL_SUCCESS
           environment_key: default_serverless
           python_wheel_task:
             package_name: tfm_tattersalls

@@ -103,7 +103,6 @@ def test_databricks_lazy_imports_raise_clear_runtime_error_locally() -> None:
 @pytest.mark.parametrize(
     ("fn", "stage"),
     [
-        (cli.leakage_gate_main, "leakage-gate"),
         (cli.train_main, "train"),
         (cli.audit_main, "audit"),
     ],
@@ -153,6 +152,7 @@ def test_databricks_yml_skeleton_structure() -> None:
     assert "environment_key: default_serverless" in dab_text
     assert "build: uv build" in dab_text
     assert "databricks-feature-engineering>=0.8.0" in dab_text
+    assert "run_if: ALL_SUCCESS" in dab_text
     assert re.search(r"^\s*libraries:", dab_text, flags=re.MULTILINE) is None
     assert "num_workers" not in dab_text
     assert "job_clusters" not in dab_text
