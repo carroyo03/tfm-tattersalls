@@ -88,3 +88,8 @@ logs/
 Thumbs.db
 
 */*_before*.ipynb
+
+artifacts/
+Arroyo_Carlos_Poster*
+
+dist/

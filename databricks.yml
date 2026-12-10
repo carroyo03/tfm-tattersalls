@@ -1,0 +1,142 @@
+bundle:
+  name: tfm-tattersalls
+
+variables:
+  execution_mode:
+    description: Execution backend ('local' or 'databricks').
+    default: local
+  uc_catalog:
+    description: Unity Catalog name.
+    default: workspace
+  uc_schema:
+    description: Unity Catalog schema name.
+    default: tattersalls_dev
+  uc_volume:
+    description: Unity Catalog volume name for non-tabular artifacts.
+    default: artifacts
+
+sync:
+  exclude:
+    - data/
+    - raw/
+    - models/
+    - outputs/
+    - catboost_info/
+    - repomix-output.*
+    - "*.egg-info/"
+    - dist/
+    - .venv/
+
+artifacts:
+  default:
+    type: whl
+    build: uv build
+    path: .
+
+resources:
+  jobs:
+    tfm_tattersalls_pipeline:
+      name: "[${bundle.target}] tfm-tattersalls-pipeline"
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default_serverless
+          spec:
+            client: "2"
+            dependencies:
+              - ./dist/*.whl
+      tasks:
+        - task_key: prep
+          environment_key: default_serverless
+          python_wheel_task:
+            package_name: tfm_tattersalls
+            entry_point: tfm-prep
+            parameters:
+              - "--execution-mode"
+              - "${var.execution_mode}"
+              - "--uc-catalog"
+              - "${var.uc_catalog}"
+              - "--uc-schema"
+              - "${var.uc_schema}"
+              - "--uc-volume"
+              - "${var.uc_volume}"
+        - task_key: features
+          depends_on:
+            - task_key: prep
+          environment_key: default_serverless
+          python_wheel_task:
+            package_name: tfm_tattersalls
+            entry_point: tfm-features
+            parameters:
+              - "--execution-mode"
+              - "${var.execution_mode}"
+              - "--uc-catalog"
+              - "${var.uc_catalog}"
+              - "--uc-schema"
+              - "${var.uc_schema}"
+              - "--uc-volume"
+              - "${var.uc_volume}"
+        - task_key: leakage_gate
+          depends_on:
+            - task_key: features
+          environment_key: default_serverless
+          python_wheel_task:
+            package_name: tfm_tattersalls
+            entry_point: tfm-leakage-gate
+            parameters:
+              - "--execution-mode"
+              - "${var.execution_mode}"
+              - "--uc-catalog"
+              - "${var.uc_catalog}"
+              - "--uc-schema"
+              - "${var.uc_schema}"
+              - "--uc-volume"
+              - "${var.uc_volume}"
+        - task_key: train
+          depends_on:
+            - task_key: leakage_gate
+          environment_key: default_serverless
+          python_wheel_task:
+            package_name: tfm_tattersalls
+            entry_point: tfm-train
+            parameters:
+              - "--execution-mode"
+              - "${var.execution_mode}"
+              - "--uc-catalog"
+              - "${var.uc_catalog}"
+              - "--uc-schema"
+              - "${var.uc_schema}"
+              - "--uc-volume"
+              - "${var.uc_volume}"
+        - task_key: audit
+          depends_on:
+            - task_key: train
+          environment_key: default_serverless
+          python_wheel_task:
+            package_name: tfm_tattersalls
+            entry_point: tfm-audit
+            parameters:
+              - "--execution-mode"
+              - "${var.execution_mode}"
+              - "--uc-catalog"
+              - "${var.uc_catalog}"
+              - "--uc-schema"
+              - "${var.uc_schema}"
+              - "--uc-volume"
+              - "${var.uc_volume}"
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      execution_mode: databricks
+      uc_catalog: workspace
+      uc_schema: tattersalls_dev
+      uc_volume: artifacts
+  prod:
+    mode: production
+    variables:
+      execution_mode: databricks
+      uc_catalog: workspace
+      uc_schema: tattersalls_prod
+      uc_volume: artifacts

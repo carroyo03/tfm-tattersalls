@@ -1,0 +1,88 @@
+"""CLI entrypoints packaged in the wheel for Databricks python_wheel_task stages.
+
+In Spec 01 these entrypoints provide validated argument parsing and smoke/noop
+wiring only; pipeline stage implementations belong to Specs 02 and 03.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+
+from src.platform_io import VALID_EXECUTION_MODES, PlatformConfig, PlatformIO
+
+
+def build_parser(stage: str) -> argparse.ArgumentParser:
+    """Create the shared CLI parser for a pipeline stage."""
+    parser = argparse.ArgumentParser(
+        prog=f"tfm-{stage}",
+        description=f"Tattersalls TFM pipeline stage: {stage} (Spec 01 smoke wiring).",
+    )
+    parser.add_argument(
+        "--execution-mode",
+        choices=list(VALID_EXECUTION_MODES),
+        default=None,
+        help="Execution backend ('local' or 'databricks'). Defaults to TFM_EXECUTION_MODE or 'local'.",
+    )
+    parser.add_argument(
+        "--uc-catalog",
+        default=None,
+        help="Unity Catalog name. Defaults to TFM_UC_CATALOG or 'workspace'.",
+    )
+    parser.add_argument(
+        "--uc-schema",
+        default=None,
+        help="Unity Catalog schema name. Defaults to TFM_UC_SCHEMA or 'tattersalls_dev'.",
+    )
+    parser.add_argument(
+        "--uc-volume",
+        default=None,
+        help="Unity Catalog volume name. Defaults to TFM_UC_VOLUME or 'artifacts'.",
+    )
+    return parser
+
+
+def parse_platform_config(stage: str, argv: Sequence[str] | None = None) -> PlatformConfig:
+    """Parse CLI parameters with environment-variable and local-default fallbacks."""
+    args = build_parser(stage).parse_args(list(argv) if argv is not None else None)
+    return PlatformConfig.from_env(
+        execution_mode=args.execution_mode,
+        uc_catalog=args.uc_catalog,
+        uc_schema=args.uc_schema,
+        uc_volume=args.uc_volume,
+    )
+
+
+def _run_smoke_stage(stage: str, argv: Sequence[str] | None = None) -> int:
+    """Validate CLI configuration and PlatformIO wiring without executing ETL/training."""
+    config = parse_platform_config(stage, argv)
+    io = PlatformIO(config)
+    target = f"{config.uc_catalog}.{config.uc_schema}"
+    volume_root = io.resolve_artifact_path("")
+    print(f"[tfm-{stage}] smoke ok | mode={config.execution_mode} | target={target} | volume={volume_root}")
+    return 0
+
+
+def prep_main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for the data preparation stage (`tfm-prep`)."""
+    return _run_smoke_stage("prep", argv)
+
+
+def features_main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for the feature engineering stage (`tfm-features`)."""
+    return _run_smoke_stage("features", argv)
+
+
+def leakage_gate_main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for the temporal leakage gate stage (`tfm-leakage-gate`)."""
+    return _run_smoke_stage("leakage-gate", argv)
+
+
+def train_main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for the model training stage (`tfm-train`)."""
+    return _run_smoke_stage("train", argv)
+
+
+def audit_main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for the model audit stage (`tfm-audit`)."""
+    return _run_smoke_stage("audit", argv)
