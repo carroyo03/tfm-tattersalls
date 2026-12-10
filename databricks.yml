@@ -18,7 +18,6 @@ variables:
 sync:
   exclude:
     - data/
-    - raw/
     - models/
     - outputs/
     - catboost_info/
@@ -44,6 +43,7 @@ resources:
             client: "2"
             dependencies:
               - ./dist/*.whl
+              - databricks-feature-engineering>=0.8.0
       tasks:
         - task_key: prep
           environment_key: default_serverless

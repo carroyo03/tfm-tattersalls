@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 VALID_EXECUTION_MODES = ("local", "databricks")
@@ -27,6 +28,7 @@ class PlatformConfig:
     uc_volume: str = "artifacts"
     local_data_dir: Path = Path("data/processed")
     local_artifacts_dir: Path = Path("outputs")
+    local_raw_dir: Path = Path("data")
 
     def __post_init__(self) -> None:
         if self.execution_mode not in VALID_EXECUTION_MODES:
@@ -44,6 +46,7 @@ class PlatformConfig:
         uc_volume: str | None = None,
         local_data_dir: str | Path | None = None,
         local_artifacts_dir: str | Path | None = None,
+        local_raw_dir: str | Path | None = None,
     ) -> PlatformConfig:
         """Build config preferring explicit overrides over environment variables."""
         resolved_mode = (
@@ -76,6 +79,11 @@ class PlatformConfig:
             if local_artifacts_dir is not None
             else os.environ.get("TFM_LOCAL_ARTIFACTS_DIR", "outputs")
         )
+        resolved_raw_dir = Path(
+            local_raw_dir
+            if local_raw_dir is not None
+            else os.environ.get("TFM_LOCAL_RAW_DIR", "data")
+        )
         return cls(
             execution_mode=resolved_mode,
             uc_catalog=resolved_catalog,
@@ -83,6 +91,7 @@ class PlatformConfig:
             uc_volume=resolved_volume,
             local_data_dir=resolved_data_dir,
             local_artifacts_dir=resolved_artifacts_dir,
+            local_raw_dir=resolved_raw_dir,
         )
 
     def table_fqn(self, table_name: str) -> str:
@@ -129,6 +138,48 @@ class PlatformIO:
 
         return FeatureEngineeringClient()
 
+    def _to_spark_df(self, df: pd.DataFrame) -> Any:
+        """Convert a Pandas DataFrame to Spark DataFrame safely."""
+        spark = self._get_spark()
+        df_safe = df.copy()
+        for col in df_safe.columns:
+            if isinstance(df_safe[col].dtype, pd.CategoricalDtype):
+                df_safe[col] = df_safe[col].astype(object)
+        return spark.createDataFrame(df_safe)
+
+    def ensure_uc_namespace(self) -> None:
+        """Idempotently ensure target storage namespaces exist."""
+        if self.config.execution_mode == "local":
+            self.config.local_data_dir.mkdir(parents=True, exist_ok=True)
+            self.config.local_artifacts_dir.mkdir(parents=True, exist_ok=True)
+            return
+
+        spark = self._get_spark()
+        spark.sql(f"CREATE SCHEMA IF NOT EXISTS {self.config.uc_catalog}.{self.config.uc_schema}")
+        spark.sql(
+            f"CREATE VOLUME IF NOT EXISTS "
+            f"{self.config.uc_catalog}.{self.config.uc_schema}.{self.config.uc_volume}"
+        )
+
+    def resolve_raw_path(self, filename: str, override: str | None = None) -> str:
+        """Resolve raw input file path for local or Unity Catalog Volume execution."""
+        if override is not None:
+            return override
+        if self.config.execution_mode == "databricks":
+            return self.config.volume_path(f"raw/{filename}")
+
+        nested = self.config.local_raw_dir / "raw" / filename
+        if nested.exists():
+            return str(nested)
+        direct = self.config.local_raw_dir / filename
+        return str(direct)
+
+    def resolve_macro_cache_path(self) -> str:
+        """Resolve the cached macro_data.parquet path."""
+        if self.config.execution_mode == "local":
+            return str(self.config.local_table_path("macro_data"))
+        return self.config.volume_path("macro_data.parquet")
+
     def read_table(self, table_name: str) -> pd.DataFrame:
         """Read a logical table as a single-node Pandas DataFrame."""
         if self.config.execution_mode == "local":
@@ -146,9 +197,151 @@ class PlatformIO:
             return str(path)
 
         fqn = self.config.table_fqn(table_name)
-        spark = self._get_spark()
-        spark.createDataFrame(df).write.mode(mode).saveAsTable(fqn)
+        self._to_spark_df(df).write.mode(mode).saveAsTable(fqn)
         return fqn
+
+    def publish_feature_table(
+        self,
+        df: pd.DataFrame,
+        table_name: str,
+        primary_keys: list[str],
+        timeseries_key: str | None = None,
+        description: str = "",
+    ) -> str:
+        """Publish a Feature Table locally as Parquet or in UC Feature Store."""
+        for pk in primary_keys:
+            if df[pk].isna().any():
+                raise ValueError(f"Primary key '{pk}' for '{table_name}' contains null values.")
+        if timeseries_key is not None and df[timeseries_key].isna().any():
+            raise ValueError(
+                f"Timeseries key '{timeseries_key}' for '{table_name}' contains null values."
+            )
+
+        if self.config.execution_mode == "local":
+            return self.write_table(df, table_name)
+
+        from pyspark.sql import functions as F
+
+        spark = self._get_spark()
+        fe = self.get_feature_engineering_client()
+        fqn = self.config.table_fqn(table_name)
+        sdf = self._to_spark_df(df)
+        if timeseries_key is not None:
+            sdf = sdf.withColumn(timeseries_key, F.to_date(F.col(timeseries_key)))
+
+        if not spark.catalog.tableExists(fqn):
+            fe.create_table(
+                name=fqn,
+                primary_keys=primary_keys,
+                timeseries_keys=timeseries_key,
+                df=sdf,
+                description=description,
+            )
+        else:
+            fe.write_table(name=fqn, df=sdf, mode="overwrite")
+        return fqn
+
+    def lookup_pit_features(
+        self,
+        spine_df: pd.DataFrame,
+        lookups: list[dict[str, Any]],
+    ) -> pd.DataFrame:
+        """Resolve Point-in-Time feature lookups locally (merge_asof) or via UC Feature Store."""
+        if self.config.execution_mode == "local":
+            result = spine_df.copy()
+            result["_row_idx"] = range(len(result))
+
+            for lkp in lookups:
+                feat_df = (
+                    lkp["feature_df"].copy()
+                    if lkp.get("feature_df") is not None
+                    else self.read_table(lkp["table_name"])
+                )
+                lookup_key = lkp["lookup_key"]
+                key_cols = [lookup_key] if isinstance(lookup_key, str) else list(lookup_key)
+                feature_names = list(lkp["feature_names"])
+                ts_lookup = lkp.get("timestamp_lookup_key")
+                ts_key = lkp.get("timeseries_key")
+                defaults = lkp.get("default_values") or {}
+
+                existing_overlap = [c for c in feature_names if c in result.columns]
+                if existing_overlap:
+                    result = result.drop(columns=existing_overlap)
+
+                if ts_lookup is None:
+                    sub_feat = feat_df[key_cols + feature_names].drop_duplicates(subset=key_cols)
+                    result = result.merge(sub_feat, on=key_cols, how="left")
+                else:
+                    if ts_key is None:
+                        raise ValueError(
+                            f"timeseries_key is required when timestamp_lookup_key is set ({lkp['table_name']})."
+                        )
+                    valid_mask = result[key_cols].notna().all(axis=1) & result[ts_lookup].notna()
+                    valid_rows = result.loc[valid_mask].copy()
+                    invalid_rows = result.loc[~valid_mask].copy()
+
+                    sub_feat = feat_df[key_cols + [ts_key] + feature_names].dropna(
+                        subset=key_cols + [ts_key]
+                    ).copy()
+                    if valid_rows.empty or sub_feat.empty:
+                        merged_valid = valid_rows.copy()
+                        for col in feature_names:
+                            merged_valid[col] = np.nan
+                    else:
+                        valid_rows["_ts_left"] = pd.to_datetime(valid_rows[ts_lookup])
+                        sub_feat["_ts_right"] = pd.to_datetime(sub_feat[ts_key])
+
+                        valid_rows = valid_rows.sort_values("_ts_left", kind="mergesort")
+                        sub_feat = sub_feat.sort_values("_ts_right", kind="mergesort")
+
+                        merged_valid = pd.merge_asof(
+                            valid_rows,
+                            sub_feat[key_cols + ["_ts_right"] + feature_names],
+                            left_on="_ts_left",
+                            right_on="_ts_right",
+                            by=lookup_key if isinstance(lookup_key, str) else key_cols,
+                            direction="backward",
+                            allow_exact_matches=True,
+                        ).drop(columns=["_ts_left", "_ts_right"])
+
+                    if invalid_rows.empty:
+                        result = merged_valid
+                    else:
+                        for col in feature_names:
+                            if col not in invalid_rows.columns:
+                                invalid_rows[col] = np.nan
+                        result = pd.concat([merged_valid, invalid_rows], ignore_index=True)
+                    result = result.sort_values("_row_idx", kind="mergesort").reset_index(drop=True)
+
+                for col, val in defaults.items():
+                    if col in result.columns:
+                        result[col] = result[col].fillna(val)
+
+            return result.drop(columns=["_row_idx"]).reset_index(drop=True)
+
+        from databricks.feature_engineering import FeatureLookup
+
+        fe = self.get_feature_engineering_client()
+        feature_lookups = [
+            FeatureLookup(
+                table_name=self.config.table_fqn(lkp["table_name"]),
+                feature_names=list(lkp["feature_names"]),
+                lookup_key=lkp["lookup_key"],
+                timestamp_lookup_key=lkp.get("timestamp_lookup_key"),
+            )
+            for lkp in lookups
+        ]
+        training_set = fe.create_training_set(
+            df=self._to_spark_df(spine_df),
+            feature_lookups=feature_lookups,
+            label=None,
+        )
+        result = training_set.load_df().toPandas()
+        for lkp in lookups:
+            for col, val in (lkp.get("default_values") or {}).items():
+                if col in result.columns:
+                    result[col] = result[col].fillna(val)
+        return result
 
     def resolve_artifact_path(self, relative_path: str) -> str:
         """Resolve an artifact path for either local outputs/ or a UC Volume."""

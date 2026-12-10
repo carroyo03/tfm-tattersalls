@@ -1,7 +1,8 @@
 """CLI entrypoints packaged in the wheel for Databricks python_wheel_task stages.
 
-In Spec 01 these entrypoints provide validated argument parsing and smoke/noop
-wiring only; pipeline stage implementations belong to Specs 02 and 03.
+`tfm-prep` and `tfm-features` run the Spec 02 data-prep and PIT Feature Store
+pipeline; `tfm-leakage-gate`, `tfm-train`, and `tfm-audit` remain smoke stages
+until Spec 03.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
+from src.pipeline_data import run_features, run_prep
 from src.platform_io import VALID_EXECUTION_MODES, PlatformConfig, PlatformIO
 
 
@@ -39,6 +41,12 @@ def build_parser(stage: str) -> argparse.ArgumentParser:
         default=None,
         help="Unity Catalog volume name. Defaults to TFM_UC_VOLUME or 'artifacts'.",
     )
+    if stage == "prep":
+        parser.add_argument(
+            "--raw-path",
+            default=None,
+            help="Optional override path for the raw Tattersalls CSV file.",
+        )
     return parser
 
 
@@ -65,12 +73,34 @@ def _run_smoke_stage(stage: str, argv: Sequence[str] | None = None) -> int:
 
 def prep_main(argv: Sequence[str] | None = None) -> int:
     """Entrypoint for the data preparation stage (`tfm-prep`)."""
-    return _run_smoke_stage("prep", argv)
+    args = build_parser("prep").parse_args(list(argv) if argv is not None else None)
+    config = PlatformConfig.from_env(
+        execution_mode=args.execution_mode,
+        uc_catalog=args.uc_catalog,
+        uc_schema=args.uc_schema,
+        uc_volume=args.uc_volume,
+    )
+    io = PlatformIO(config)
+    summary = run_prep(io, raw_path=args.raw_path)
+    print(
+        f"[tfm-prep] ok | mode={config.execution_mode} | "
+        f"clean_rows={summary['clean_rows']} | dest={summary['clean_lots_dest']}"
+    )
+    return 0
 
 
 def features_main(argv: Sequence[str] | None = None) -> int:
     """Entrypoint for the feature engineering stage (`tfm-features`)."""
-    return _run_smoke_stage("features", argv)
+    config = parse_platform_config("features", argv)
+    io = PlatformIO(config)
+    summary = run_features(io)
+    print(
+        f"[tfm-features] ok | mode={config.execution_mode} | "
+        f"clf={summary['classification_rows']} | "
+        f"reg={summary['regression_rows']} | "
+        f"inf={summary['inference_rows']}"
+    )
+    return 0
 
 
 def leakage_gate_main(argv: Sequence[str] | None = None) -> int:
