@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,9 +16,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_no_databricks_or_pyspark_imported_at_module_load() -> None:
-    assert "pyspark" not in sys.modules
-    assert "databricks" not in sys.modules
-    assert "databricks.feature_engineering" not in sys.modules
+    code = (
+        "import sys; "
+        "from src import cli, platform_io; "
+        "assert 'pyspark' not in sys.modules; "
+        "assert 'databricks' not in sys.modules; "
+        "assert 'databricks.feature_engineering' not in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT, check=True)
 
 
 def test_platform_config_defaults_and_env_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,50 +104,6 @@ def test_databricks_lazy_imports_raise_clear_runtime_error_locally() -> None:
 
     with pytest.raises(RuntimeError, match="databricks-feature-engineering is required"):
         io.get_feature_engineering_client()
-
-
-@pytest.mark.parametrize(
-    ("fn", "stage"),
-    [
-        (cli.audit_main, "audit"),
-    ],
-)
-def test_cli_entrypoints_smoke_defaults_and_flags(
-    fn,
-    stage: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.delenv("TFM_EXECUTION_MODE", raising=False)
-    monkeypatch.delenv("TFM_UC_CATALOG", raising=False)
-    monkeypatch.delenv("TFM_UC_SCHEMA", raising=False)
-    monkeypatch.delenv("TFM_UC_VOLUME", raising=False)
-
-    assert fn([]) == 0
-    out_default = capsys.readouterr().out
-    assert f"[tfm-{stage}] smoke ok" in out_default
-    assert "mode=local" in out_default
-
-    assert (
-        fn(
-            [
-                "--execution-mode",
-                "databricks",
-                "--uc-catalog",
-                "workspace",
-                "--uc-schema",
-                "tattersalls_prod",
-                "--uc-volume",
-                "artifacts",
-            ]
-        )
-        == 0
-    )
-    out_flags = capsys.readouterr().out
-    assert f"[tfm-{stage}] smoke ok" in out_flags
-    assert "mode=databricks" in out_flags
-    assert "target=workspace.tattersalls_prod" in out_flags
-    assert "volume=/Volumes/workspace/tattersalls_prod/artifacts/" in out_flags
 
 
 def test_databricks_yml_skeleton_structure() -> None:

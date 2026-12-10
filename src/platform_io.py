@@ -421,6 +421,35 @@ class PlatformIO:
             return str(self.config.local_artifact_path(f"analyses/{clean}"))
         return self.config.volume_path(f"analyses/{clean}")
 
+    def resolve_report_path(self, filename: str) -> str:
+        """Resolve an audit report/figure path for local outputs/reports/audit/ or UC Volume."""
+        clean = filename.lstrip("/")
+        if self.config.execution_mode == "local":
+            return str(self.config.local_artifact_path(f"reports/audit/{clean}"))
+        return self.config.volume_path(f"reports/audit/{clean}")
+
+    def read_joblib(self, path: str | Path) -> Any:
+        """Load a persisted joblib artifact, raising AssertionError if missing."""
+        src_path = Path(path)
+        if not src_path.exists():
+            raise AssertionError(f"Missing required artifact: {src_path}")
+        return joblib.load(src_path)
+
+    def read_json(self, path: str | Path) -> dict[str, Any]:
+        """Load a JSON artifact, raising AssertionError if missing."""
+        src_path = Path(path)
+        if not src_path.exists():
+            raise AssertionError(f"Missing required artifact: {src_path}")
+        with open(src_path, "r", encoding="utf-8") as fh:
+            return dict(json.load(fh))
+
+    def read_parquet_artifact(self, path: str | Path) -> pd.DataFrame:
+        """Load a Parquet artifact, raising AssertionError if missing."""
+        src_path = Path(path)
+        if not src_path.exists():
+            raise AssertionError(f"Missing required artifact: {src_path}")
+        return pd.read_parquet(src_path)
+
     def write_joblib(self, obj: Any, path: str | Path) -> str:
         """Persist a Python object with joblib, creating parent directories if needed."""
         dest = Path(path)
@@ -509,4 +538,44 @@ class PlatformIO:
 
         version_str = str(version)
         client.set_registered_model_alias(fqn, "candidate", version_str)
+        return fqn, version_str
+
+    def verify_uc_candidate_version(
+        self,
+        model_name: str,
+        expected_version: str | None,
+    ) -> tuple[str, str]:
+        """Verify that UC @candidate alias exists and matches expected metadata version."""
+        from mlflow.tracking import MlflowClient
+
+        if expected_version is None:
+            raise AssertionError(
+                f"Missing expected UC model version in final_model_metadata.json for '{model_name}'."
+            )
+
+        fqn = self.config.table_fqn(model_name)
+        client = MlflowClient()
+        try:
+            mv = client.get_model_version_by_alias(fqn, "candidate")
+        except Exception as exc:
+            raise AssertionError(
+                f"Failed to resolve '@candidate' alias for '{fqn}' in Unity Catalog: {exc}"
+            ) from exc
+
+        actual_version = str(mv.version)
+        expected_str = str(expected_version)
+        if actual_version != expected_str:
+            raise AssertionError(
+                f"Candidate version mismatch for '{fqn}': "
+                f"metadata specifies v{expected_str}, but UC '@candidate' points to v{actual_version}."
+            )
+        return fqn, actual_version
+
+    def promote_uc_model_champion(self, model_name: str, version: str) -> tuple[str, str]:
+        """Promote the verified model version to the '@champion' alias in Unity Catalog."""
+        from mlflow.tracking import MlflowClient
+
+        fqn = self.config.table_fqn(model_name)
+        version_str = str(version)
+        MlflowClient().set_registered_model_alias(fqn, "champion", version_str)
         return fqn, version_str

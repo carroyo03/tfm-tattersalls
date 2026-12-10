@@ -1,7 +1,8 @@
 """CLI entrypoints packaged in the wheel for Databricks python_wheel_task stages.
 
-`tfm-prep`, `tfm-features`, `tfm-leakage-gate`, and `tfm-train` run the
-Specs 02-04 pipeline stages; `tfm-audit` remains a smoke stage until Spec 05.
+All five pipeline stages (`tfm-prep`, `tfm-features`, `tfm-leakage-gate`,
+`tfm-train`, and `tfm-audit`) are fully wired for local and Databricks Serverless
+execution.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 
+from src.pipeline_audit import run_audit
 from src.pipeline_data import run_features, run_prep
 from src.pipeline_leakage_gate import run_leakage_gate
 from src.pipeline_train import run_training
@@ -19,7 +21,7 @@ def build_parser(stage: str) -> argparse.ArgumentParser:
     """Create the shared CLI parser for a pipeline stage."""
     parser = argparse.ArgumentParser(
         prog=f"tfm-{stage}",
-        description=f"Tattersalls TFM pipeline stage: {stage} (Spec 01 smoke wiring).",
+        description=f"Tattersalls TFM pipeline stage: {stage}.",
     )
     parser.add_argument(
         "--execution-mode",
@@ -67,16 +69,6 @@ def parse_platform_config(stage: str, argv: Sequence[str] | None = None) -> Plat
         uc_schema=args.uc_schema,
         uc_volume=args.uc_volume,
     )
-
-
-def _run_smoke_stage(stage: str, argv: Sequence[str] | None = None) -> int:
-    """Validate CLI configuration and PlatformIO wiring without executing ETL/training."""
-    config = parse_platform_config(stage, argv)
-    io = PlatformIO(config)
-    target = f"{config.uc_catalog}.{config.uc_schema}"
-    volume_root = io.resolve_artifact_path("")
-    print(f"[tfm-{stage}] smoke ok | mode={config.execution_mode} | target={target} | volume={volume_root}")
-    return 0
 
 
 def prep_main(argv: Sequence[str] | None = None) -> int:
@@ -147,5 +139,15 @@ def train_main(argv: Sequence[str] | None = None) -> int:
 
 
 def audit_main(argv: Sequence[str] | None = None) -> int:
-    """Entrypoint for the model audit stage (`tfm-audit`)."""
-    return _run_smoke_stage("audit", argv)
+    """Entrypoint for the model audit quality gate stage (`tfm-audit`)."""
+    config = parse_platform_config("audit", argv)
+    io = PlatformIO(config)
+    summary = run_audit(io)
+    m = summary["metrics"]
+    print(
+        f"[tfm-audit] ok | mode={config.execution_mode} | "
+        f"gates_passed={summary['gates_passed']} | "
+        f"auc_pr={m['oot_auc_pr']:.4f} | rmse_log={m['oot_rmse_log']:.4f} | "
+        f"promoted={list(summary['promoted_models'].keys())}"
+    )
+    return 0
