@@ -152,7 +152,93 @@ clinical variables could improve auction price models beyond catalogue features 
 
 ---
 
-## 6. Repository Structure
+## 6. MLOps Production Architecture (Databricks Serverless & Unity Catalog)
+
+Post-thesis productionization translates the two-stage research pipeline into a deterministic, 5-stage Databricks Asset Bundle (`databricks.yml`) running on **Databricks Serverless** and **Unity Catalog** (`workspace.tattersalls_dev`), while preserving **100% local parity** (`uv run`) with zero Spark dependency in local mode.
+
+```mermaid
+flowchart LR
+    A["1. tfm-prep<br/>Raw CSV -> clean_lots + macro_data"] --> B["2. tfm-features<br/>6 PIT Feature Tables + 3 Universes"]
+    B --> C["3. tfm-leakage-gate<br/>[GATE 1/4..4/4] Blocking Sensors"]
+    C -->|"run_if: ALL_SUCCESS"| D["4. tfm-train<br/>Stage 1+2 + Surrogates -> @candidate"]
+    D -->|"run_if: ALL_SUCCESS"| E["5. tfm-audit<br/>[GATE 1/5..5/5] Drift + TreeSHAP -> @champion"]
+
+    subgraph UC["Unity Catalog (workspace.tattersalls_dev)"]
+        T["Delta Tables<br/>clean_lots, classification_ready,<br/>regression_ready, inference_universe"]
+        FS["Feature Store (PIT)<br/>feat_sire_yearly, feat_dam_yearly,<br/>feat_consignor_yearly, feat_damsire_yearly,<br/>feat_country_yearly, feat_market_yearly"]
+        VOL["UC Volume (artifacts)<br/>models/*.joblib + metadata.json<br/>analyses/*.parquet + reports/audit/*"]
+        REG["UC Model Registry<br/>stage1_final_model @candidate -> @champion<br/>stage2_final_model @candidate -> @champion"]
+    end
+
+    A -.-> T
+    B -.-> FS
+    D -.-> VOL
+    D -.-> REG
+    E -.-> VOL
+    E -.-> REG
+```
+
+![Databricks Serverless 5-stage DAG green](docs/images/01_databricks_dag_green.jpg)
+*Figure 1 — End-to-end 5-stage Databricks Serverless workflow (`prep -> features -> leakage_gate -> train -> audit`) succeeding under `ALL_SUCCESS` gating.*
+
+### Engineering Trade-offs & Governance
+
+- **Pandas Single-Node on Databricks Serverless (`src/platform_io.py`):** At ~26,076 rows, distributed Spark DataFrame transformations add serialization overhead without speedup. All feature engineering, validation, and scikit-learn/GBDT stacking stay in single-node Pandas reusing `src/`, while `pyspark`, `databricks.feature_engineering`, and `mlflow` UC calls are strictly isolated inside lazy-imported adapter methods in `src/platform_io.py`. Local tests (`uv run pytest`) execute without Spark installed.
+- **Point-in-Time (PIT) Feature Store in Unity Catalog:** `tfm-features` publishes 6 Feature Tables (`feat_sire_yearly`, `feat_dam_yearly`, `feat_consignor_yearly`, `feat_damsire_yearly`, `feat_country_yearly`, `feat_market_yearly`). Because Databricks `FeatureLookup` uses `<=` on `timeseries_column`, each entity snapshot is keyed by `effective_date = DATE(sale_year + 1, 1, 1)` (`PK(TS)` with `nullable=False`), mathematically enforcing strict `sale_year < t` against the spine's `sale_date = DATE(sale_year, 1, 1)`. Subsequent runs stay idempotent while preserving UC primary-key constraints and lineage via `DELETE FROM <table>` + `fe.write_table(..., mode="merge")`, achieving `1e-12` numerical parity with the local `merge_asof` path.
+
+![feat_sire_yearly PIT Feature Table in Unity Catalog](docs/images/02_uc_pit_feature_table.png)
+*Figure 2 — `workspace.tattersalls_dev.feat_sire_yearly` in Unity Catalog showing `sire_entity` (`PK`) and `effective_date` (`PK(TS)`).*
+
+- **Dual Fail-Fast Quality Gates (`tfm-leakage-gate` & `tfm-audit`):**
+  1. **Pre-Training Leakage Gate (`tfm-leakage-gate`):** Executes `src/sensors.py` across persisted UC tables (`[GATE 1/4]` PIT recomputation against `m_estimate_encoding`, `[GATE 2/4]` strict temporal split bounds, `[GATE 3/4]` `regression_ready ⊂ inference_universe == classification_ready`, `[GATE 4/4]` zero nulls). Any `AssertionError` aborts the DAG before training starts.
+
+![Leakage Gate blocking sensors output](docs/images/03_leakage_gate_logs.png)
+*Figure 3 — `tfm-leakage-gate` Serverless logs confirming `[GATE 1/4]`–`[GATE 4/4]` pass over 18,966 spine rows (`reg=16,508 ⊂ inf=18,966 == clf=18,966`, 0 nulls).*
+
+  2. **Post-Training Audit Gate & Atomic Promotion (`tfm-audit`):** Validates structural IDs and sold-only Stage 2 training (`src/final_audit.py`), zero `NaN`s across all 8 artifacts in the UC Volume, immutable OOT Quality/Drift thresholds vs. the golden baseline, and LGBM surrogate fidelity (`R² >= 0.95`). Native LightGBM TreeSHAP (`booster_.predict(..., pred_contrib=True)[:, :-1]`) avoids adding `shap`/`numba` to the Serverless wheel, while `matplotlib.use("Agg")` writes headless diagnostic plots to the UC Volume. Only after **both** stages pass all 5 gates and match their `@candidate` versions in `final_model_metadata.json` are `stage1_final_model` and `stage2_final_model` atomically promoted together from `@candidate` to `@champion`.
+
+![Audit Gate logs on Databricks Serverless](docs/images/04_audit_gate_logs.jpg)
+*Figure 4 — `tfm-audit` Serverless logs verifying `[GATE 1/5]`–`[GATE 5/5]`, surrogate fidelity (`CLF=0.9972 / REG=0.9987`), and atomic promotion of both models.*
+
+![stage2_final_model Version 2 promoted to champion in UC](docs/images/05_uc_champion_model.jpg)
+*Figure 5 — `workspace.tattersalls_dev.stage2_final_model` in Unity Catalog Model Registry with `Version 2` promoted to `@champion` alongside `@candidate` (leaving `Version 1` unpromoted).*
+
+### OOT Parity: Golden Baseline (Local) vs. Databricks Serverless UC
+
+| Stage | Metric | Golden Baseline (Local) | Databricks Serverless UC | Gate / Notes |
+|---|---|---|---|---|
+| **Stage 1 (CLF)** | `OOT AUC-PR` | `0.9214` | `0.9226` | `>= 0.8753` (baseline − 5%) |
+| **Stage 1 (CLF)** | `OOT AUC-ROC` | `0.6160` | `0.6223` | `>= 0.5500` |
+| **Stage 1 (CLF)** | `OOT ECE` | `0.0283` | `0.0269` | `<= 0.1000` (calibration) |
+| **Stage 2 (REG)** | `OOT RMSE_log` | `1.1229` | `1.1233` | `<= 1.1790` (baseline + 5% drift cap) |
+| **Stage 2 (REG)** | `OOT R²_log` | `0.2821` | `0.2817` | `> 0.0000` |
+| **Explainability** | `Surrogate Fidelity R² (CLF / REG)` | `0.995 / 0.998` | `0.9972 / 0.9987` | `>= 0.9500` (`pred_contrib=True`) |
+
+### Dual Execution Quickstart (Local CLI & Databricks Asset Bundles)
+
+```bash
+# 1. Local end-to-end 5-stage pipeline (Pandas + Parquet + local SQLite MLflow)
+uv run tfm-prep --execution-mode local
+uv run tfm-features --execution-mode local
+uv run tfm-leakage-gate --execution-mode local
+uv run tfm-train --execution-mode local          # deterministic golden HPs (~1-2 min); add --run-hpo for live Optuna
+uv run tfm-audit --execution-mode local
+
+# 2. Full test suite (42 tests: 1e-12 PIT parity, anti-leakage & anti-drift sabotages, UC mocks)
+uv run pytest -v
+
+# 3. Databricks Asset Bundle (Serverless + Unity Catalog)
+uv build
+databricks bundle validate -t dev
+databricks bundle deploy -t dev
+databricks bundle run tfm_tattersalls_pipeline -t dev
+```
+
+For the full Architecture Decision Record across Specs 01–05, see [thesis_memory/databricks_mlops_architecture.md](thesis_memory/databricks_mlops_architecture.md).
+
+---
+
+## 7. Repository Structure
 
 ```text
 .
@@ -164,6 +250,12 @@ clinical variables could improve auction price models beyond catalogue features 
 │   └── 05_Model_Audit.ipynb            # Model audit: subgroup stability, calibration, SHAP, RNA paradox
 │
 ├── src/
+│   ├── cli.py                          # Wheel entrypoints: tfm-prep, tfm-features, tfm-leakage-gate, tfm-train, tfm-audit
+│   ├── platform_io.py                  # Local vs. Unity Catalog I/O, PIT Feature Store & MLflow UC adapter
+│   ├── pipeline_data.py                # Stage 1-2 ETL & PIT Feature Tables orchestration
+│   ├── pipeline_leakage_gate.py        # Stage 3 pre-training blocking temporal leakage gate
+│   ├── pipeline_train.py               # Stage 4 deterministic/HPO training, MLflow & UC @candidate
+│   ├── pipeline_audit.py               # Stage 5 OOT drift gate, native TreeSHAP & atomic UC @champion
 │   ├── data_prep.py                    # Data loading, cleaning, parsing, bootstrap CI
 │   ├── evaluation.py                   # Discrimination, calibration, residuals, drift metrics
 │   ├── audit.py                        # Subgroup stability slices, disparity analysis
@@ -176,11 +268,27 @@ clinical variables could improve auction price models beyond catalogue features 
 │   └── ablation_vendor_buybacks.py     # Stage 2 ablation: with vs. without buybacks
 │
 ├── tests/
-│   └── test_smoke.py                   # Smoke tests for evaluation and audit modules
+│   ├── test_platform_io.py             # PlatformConfig, lazy-import isolation & DABs bundle contract
+│   ├── test_pipeline_data_parity.py    # 1e-12 PIT parity, cold-start & UC Feature Store mocks
+│   ├── test_leakage_gate.py            # Pre-training leakage gate happy-path & 4 sabotage tests
+│   ├── test_training_mlflow.py         # Local training e2e & UC @candidate MLflow mocks
+│   ├── test_audit_gate.py              # Post-training audit gate, real-data check & 5 sabotage tests
+│   └── test_smoke.py                   # Smoke tests for evaluation, sensors, and audit modules
+│
+├── docs/
+│   └── images/                         # Verified Databricks Serverless & Unity Catalog evidence screenshots
 │
 ├── tasks/
+│   ├── 01_dab_skeleton.md              # Spec 01: DABs & PlatformIO adapter
+│   ├── 02_data_and_pit_features.md     # Spec 02: Data prep & UC PIT Feature Store
+│   ├── 03_leakage_gate.md              # Spec 03: Blocking temporal leakage gate
+│   ├── 04_training_mlflow.md           # Spec 04: Training, MLflow & UC @candidate
+│   ├── 05_audit_gate.md                # Spec 05: Audit gate & atomic UC @champion
 │   ├── todo.md                         # Active task tracking (per-session)
 │   └── lessons.md                      # Lessons learned log
+│
+├── thesis_memory/
+│   └── databricks_mlops_architecture.md # ADR summarizing Specs 01-05 engineering decisions
 │
 ├── outputs/
 │   ├── analyses/                       # CSVs, parquets from audit and ablation runs
@@ -191,14 +299,15 @@ clinical variables could improve auction price models beyond catalogue features 
 ├── models/                             # Trained model artifacts (.joblib via MLflow)
 ├── data/                               # Raw CSVs + processed parquets (gitignored)
 ├── raw/                                # Experimental notebooks, papers, design decisions
-├── pyproject.toml                      # Project dependencies and config
+├── databricks.yml                      # Databricks Asset Bundle (Serverless job + UC parameters)
+├── pyproject.toml                      # Project dependencies and CLI entrypoints
 ├── uv.lock                             # Locked dependency tree (reproducible)
 └── README.md
 ```
 
 ---
 
-## 7. Development Setup
+## 8. Development Setup
 
 This project uses `uv` for reproducible environment management.
 
@@ -220,7 +329,7 @@ Each notebook reads from `data/processed/` and writes back to it.
 
 ---
 
-## 8. Key Findings & Audit Results
+## 9. Key Findings & Audit Results
 
 **Model performance** is moderate by design — auction price is inherently hard to predict from catalogue features alone (information asymmetry, undisclosed reserve prices, buyer-day demand). An AUC-ROC of 0.62 and R²_log of 0.28 represents the frontier of catalogue-only predictive power (an informational ceiling of ~72% of price variance that cannot be recovered from catalogue data).
 

@@ -25,6 +25,7 @@ sync:
     - "*.egg-info/"
     - dist/
     - .venv/
+    - docs/
 
 artifacts:
   default:
