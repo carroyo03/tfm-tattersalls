@@ -289,7 +289,8 @@ class PlatformIO:
                 create_kwargs["timeseries_column"] = timeseries_key
             fe.create_table(**create_kwargs)
         else:
-            fe.write_table(name=fqn, df=sdf, mode="overwrite")
+            spark.sql(f"DELETE FROM {fqn}")
+            fe.write_table(name=fqn, df=sdf, mode="merge")
         return fqn
 
     def lookup_pit_features(

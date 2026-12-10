@@ -287,7 +287,13 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
             fe_calls.append(("create_table", name, pk_list, timeseries_column))
             fake_catalog.existing.add(name)
 
-        def write_table(self, name: str, df=None, mode="overwrite") -> None:
+        def write_table(self, name: str, df=None, mode="merge") -> None:
+            if mode != "merge":
+                raise ValueError(
+                    f"Unsupported mode {mode!r}. 'merge' is the only supported mode. "
+                    "If you want to overwrite a table, run SQL 'DELETE FROM <table name>;' "
+                    "to delete all rows, or drop and recreate the table before calling this method."
+                )
             field_map = {f.name: f for f in df.schema.fields}
             assert any(f.nullable is False for f in field_map.values())
             fe_calls.append(("write_table", name, [], None))
@@ -364,6 +370,7 @@ def test_databricks_publish_and_lookup_mocked(monkeypatch: pytest.MonkeyPatch) -
         ("write_table", "workspace.tattersalls_dev.feat_sire_yearly", [], None),
         ("create_table", "workspace.tattersalls_dev.feat_market_yearly", ["sale_year"], None),
     ]
+    assert "DELETE FROM workspace.tattersalls_dev.feat_sire_yearly" in sql_calls
 
     with pytest.raises(ValueError, match="null values"):
         io.publish_feature_table(
