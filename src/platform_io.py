@@ -7,11 +7,13 @@ execute without Spark installed.
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 
@@ -29,6 +31,8 @@ class PlatformConfig:
     local_data_dir: Path = Path("data/processed")
     local_artifacts_dir: Path = Path("outputs")
     local_raw_dir: Path = Path("data")
+    local_models_dir: Path = Path("models")
+    local_mlflow_tracking_uri: str | None = None
 
     def __post_init__(self) -> None:
         if self.execution_mode not in VALID_EXECUTION_MODES:
@@ -47,6 +51,8 @@ class PlatformConfig:
         local_data_dir: str | Path | None = None,
         local_artifacts_dir: str | Path | None = None,
         local_raw_dir: str | Path | None = None,
+        local_models_dir: str | Path | None = None,
+        local_mlflow_tracking_uri: str | None = None,
     ) -> PlatformConfig:
         """Build config preferring explicit overrides over environment variables."""
         resolved_mode = (
@@ -84,6 +90,16 @@ class PlatformConfig:
             if local_raw_dir is not None
             else os.environ.get("TFM_LOCAL_RAW_DIR", "data")
         )
+        resolved_models_dir = Path(
+            local_models_dir
+            if local_models_dir is not None
+            else os.environ.get("TFM_LOCAL_MODELS_DIR", "models")
+        )
+        resolved_mlflow_uri = (
+            local_mlflow_tracking_uri
+            if local_mlflow_tracking_uri is not None
+            else os.environ.get("TFM_LOCAL_MLFLOW_TRACKING_URI")
+        )
         return cls(
             execution_mode=resolved_mode,
             uc_catalog=resolved_catalog,
@@ -92,6 +108,8 @@ class PlatformConfig:
             local_data_dir=resolved_data_dir,
             local_artifacts_dir=resolved_artifacts_dir,
             local_raw_dir=resolved_raw_dir,
+            local_models_dir=resolved_models_dir,
+            local_mlflow_tracking_uri=resolved_mlflow_uri,
         )
 
     def table_fqn(self, table_name: str) -> str:
@@ -387,3 +405,107 @@ class PlatformIO:
             return str(self.config.local_artifact_path(relative_path))
 
         return self.config.volume_path(relative_path)
+
+    def resolve_model_path(self, filename: str) -> str:
+        """Resolve a serialized model/metadata path for local models/ or UC Volume."""
+        clean = filename.lstrip("/")
+        if self.config.execution_mode == "local":
+            return str(self.config.local_models_dir / clean)
+        return self.config.volume_path(f"models/{clean}")
+
+    def resolve_analysis_path(self, filename: str) -> str:
+        """Resolve an audit prediction Parquet path for local outputs/analyses/ or UC Volume."""
+        clean = filename.lstrip("/")
+        if self.config.execution_mode == "local":
+            return str(self.config.local_artifact_path(f"analyses/{clean}"))
+        return self.config.volume_path(f"analyses/{clean}")
+
+    def write_joblib(self, obj: Any, path: str | Path) -> str:
+        """Persist a Python object with joblib, creating parent directories if needed."""
+        dest = Path(path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(obj, dest)
+        return str(dest)
+
+    def write_json(self, payload: dict[str, Any], path: str | Path) -> str:
+        """Persist a JSON-serializable dict, creating parent directories if needed."""
+        dest = Path(path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+        return str(dest)
+
+    def write_parquet_artifact(self, df: pd.DataFrame, path: str | Path) -> str:
+        """Persist a Parquet artifact, creating parent directories if needed."""
+        dest = Path(path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        df.to_parquet(dest, index=False)
+        return str(dest)
+
+    def get_current_user(self) -> str | None:
+        """Resolve current Databricks user safely for Serverless / Spark Connect."""
+        if self.config.execution_mode != "databricks":
+            return None
+        try:
+            rows = self._get_spark().sql("SELECT current_user()").collect()
+            if rows and rows[0][0]:
+                return str(rows[0][0]).strip()
+        except Exception:
+            pass
+        env_user = os.environ.get("DATABRICKS_USER")
+        return env_user.strip() if env_user else None
+
+    def configure_mlflow(self) -> str:
+        """Configure MLflow tracking/registry URIs and active experiment for local or Databricks."""
+        import mlflow
+
+        if self.config.execution_mode == "local":
+            if self.config.local_mlflow_tracking_uri:
+                tracking_uri = self.config.local_mlflow_tracking_uri
+            else:
+                db_path = (self.config.local_artifacts_dir / "mlflow.db").resolve()
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+                tracking_uri = f"sqlite:///{db_path}"
+            mlflow.set_tracking_uri(tracking_uri)
+            exp_name = f"tfm-tattersalls-{self.config.uc_schema}"
+            mlflow.set_experiment(exp_name)
+            return exp_name
+
+        mlflow.set_registry_uri("databricks-uc")
+        shared_exp = f"/Shared/tfm-tattersalls-{self.config.uc_schema}"
+        user = self.get_current_user()
+        if user:
+            user_exp = f"/Users/{user}/tfm-tattersalls-{self.config.uc_schema}"
+            try:
+                mlflow.set_experiment(user_exp)
+                return user_exp
+            except Exception:
+                pass
+        mlflow.set_experiment(shared_exp)
+        return shared_exp
+
+    def register_uc_model_candidate(
+        self,
+        model_info: Any,
+        model_name: str,
+        run_id: str,
+    ) -> tuple[str, str]:
+        """Assign the 'candidate' alias to the exact newly registered UC model version."""
+        from mlflow.tracking import MlflowClient
+
+        fqn = self.config.table_fqn(model_name)
+        client = MlflowClient()
+        version = getattr(model_info, "registered_model_version", None)
+        if version is None:
+            versions = client.search_model_versions(f"name='{fqn}'")
+            matching = [mv for mv in versions if getattr(mv, "run_id", None) == run_id]
+            pool = matching or versions
+            if not pool:
+                raise RuntimeError(
+                    f"No registered model version found for '{fqn}' (run_id={run_id})."
+                )
+            version = max(pool, key=lambda mv: int(mv.version)).version
+
+        version_str = str(version)
+        client.set_registered_model_alias(fqn, "candidate", version_str)
+        return fqn, version_str

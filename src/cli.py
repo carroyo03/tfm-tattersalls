@@ -1,8 +1,7 @@
 """CLI entrypoints packaged in the wheel for Databricks python_wheel_task stages.
 
-`tfm-prep`, `tfm-features`, and `tfm-leakage-gate` run the Specs 02-03
-pipeline stages; `tfm-train` and `tfm-audit` remain smoke stages until
-Specs 04 and 05.
+`tfm-prep`, `tfm-features`, `tfm-leakage-gate`, and `tfm-train` run the
+Specs 02-04 pipeline stages; `tfm-audit` remains a smoke stage until Spec 05.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from collections.abc import Sequence
 
 from src.pipeline_data import run_features, run_prep
 from src.pipeline_leakage_gate import run_leakage_gate
+from src.pipeline_train import run_training
 from src.platform_io import VALID_EXECUTION_MODES, PlatformConfig, PlatformIO
 
 
@@ -47,6 +47,13 @@ def build_parser(stage: str) -> argparse.ArgumentParser:
             "--raw-path",
             default=None,
             help="Optional override path for the raw Tattersalls CSV file.",
+        )
+    if stage == "train":
+        parser.add_argument(
+            "--run-hpo",
+            action="store_true",
+            default=False,
+            help="Run live Optuna HPO instead of the deterministic golden hyperparameters.",
         )
     return parser
 
@@ -119,7 +126,24 @@ def leakage_gate_main(argv: Sequence[str] | None = None) -> int:
 
 def train_main(argv: Sequence[str] | None = None) -> int:
     """Entrypoint for the model training stage (`tfm-train`)."""
-    return _run_smoke_stage("train", argv)
+    args = build_parser("train").parse_args(list(argv) if argv is not None else None)
+    config = PlatformConfig.from_env(
+        execution_mode=args.execution_mode,
+        uc_catalog=args.uc_catalog,
+        uc_schema=args.uc_schema,
+        uc_volume=args.uc_volume,
+    )
+    io = PlatformIO(config)
+    summary = run_training(io, run_hpo=args.run_hpo)
+    s1 = summary["stage1_metrics"]
+    s2 = summary["stage2_metrics"]
+    print(
+        f"[tfm-train] ok | mode={config.execution_mode} | "
+        f"exp={summary['experiment_name']} | "
+        f"s1_run={summary['stage1_run_id']} (val_pr_auc={s1['val_pr_auc']:.4f}, v={summary['stage1_model_version']}) | "
+        f"s2_run={summary['stage2_run_id']} (val_rmse_log={s2['val_rmse_log']:.4f}, v={summary['stage2_model_version']})"
+    )
+    return 0
 
 
 def audit_main(argv: Sequence[str] | None = None) -> int:

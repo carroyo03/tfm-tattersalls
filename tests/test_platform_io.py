@@ -103,7 +103,6 @@ def test_databricks_lazy_imports_raise_clear_runtime_error_locally() -> None:
 @pytest.mark.parametrize(
     ("fn", "stage"),
     [
-        (cli.train_main, "train"),
         (cli.audit_main, "audit"),
     ],
 )

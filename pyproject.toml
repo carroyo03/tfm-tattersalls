@@ -24,6 +24,8 @@ dependencies = [
     "optuna>=3.6",
     "optuna-integration[mlflow]",
     "catboost>=1.2",
+    "xgboost>=2.0",
+    "lightgbm>=4.0",
     "pytest>=7.0",
     "joblib",
     "statsmodels",
