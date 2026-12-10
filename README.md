@@ -234,7 +234,7 @@ databricks bundle deploy -t dev
 databricks bundle run tfm_tattersalls_pipeline -t dev
 ```
 
-For the full Architecture Decision Record across Specs 01–05, see [thesis_memory/databricks_mlops_architecture.md](thesis_memory/databricks_mlops_architecture.md).
+For the full Architecture Decision Record across the 5-stage MLOps architecture, see [thesis_memory/databricks_mlops_architecture.md](thesis_memory/databricks_mlops_architecture.md).
 
 ---
 
@@ -278,17 +278,8 @@ For the full Architecture Decision Record across Specs 01–05, see [thesis_memo
 ├── docs/
 │   └── images/                         # Verified Databricks Serverless & Unity Catalog evidence screenshots
 │
-├── tasks/
-│   ├── 01_dab_skeleton.md              # Spec 01: DABs & PlatformIO adapter
-│   ├── 02_data_and_pit_features.md     # Spec 02: Data prep & UC PIT Feature Store
-│   ├── 03_leakage_gate.md              # Spec 03: Blocking temporal leakage gate
-│   ├── 04_training_mlflow.md           # Spec 04: Training, MLflow & UC @candidate
-│   ├── 05_audit_gate.md                # Spec 05: Audit gate & atomic UC @champion
-│   ├── todo.md                         # Active task tracking (per-session)
-│   └── lessons.md                      # Lessons learned log
-│
 ├── thesis_memory/
-│   └── databricks_mlops_architecture.md # ADR summarizing Specs 01-05 engineering decisions
+│   └── databricks_mlops_architecture.md # ADR summarizing the 5-stage Databricks MLOps architecture
 │
 ├── outputs/
 │   ├── analyses/                       # CSVs, parquets from audit and ablation runs
@@ -298,7 +289,6 @@ For the full Architecture Decision Record across Specs 01–05, see [thesis_memo
 │
 ├── models/                             # Trained model artifacts (.joblib via MLflow)
 ├── data/                               # Raw CSVs + processed parquets (gitignored)
-├── raw/                                # Experimental notebooks, papers, design decisions
 ├── databricks.yml                      # Databricks Asset Bundle (Serverless job + UC parameters)
 ├── pyproject.toml                      # Project dependencies and CLI entrypoints
 ├── uv.lock                             # Locked dependency tree (reproducible)

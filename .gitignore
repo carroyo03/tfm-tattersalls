@@ -69,7 +69,7 @@ tasks/
 .continue
 .agents/
 
-# ── Private project contract (AGENTS.md contains supervisor context) ─────────
+# ── Local agent instructions ─────────────────────────────────────────────────
 AGENTS.md
 
 # ── Testing / linting caches ─────────────────────────────────────────────────

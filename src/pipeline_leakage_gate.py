@@ -1,8 +1,8 @@
 """Fail-fast temporal leakage gate stage (tfm-leakage-gate).
 
-Audits persisted Spec 02 tables and Unity Catalog Feature Tables using
+Audits persisted preparation and feature tables and Unity Catalog Feature Tables using
 ``src.sensors`` invariants before allowing ``tfm-train`` to execute.
-Never catches or silences ``AssertionError`` (AGENTS.md NEVER rule).
+Never catches or silences ``AssertionError`` so failures immediately halt the workflow.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def run_leakage_gate(
     sample_n: int = 500,
     tol: float = 1e-6,
 ) -> dict[str, Any]:
-    """Execute all 4 blocking leakage-gate checks against persisted Spec 02 outputs."""
+    """Execute all 4 blocking leakage-gate checks against persisted feature outputs."""
     print("[GATE 1/4] Auditing persisted PIT Feature Tables via encoding_leakage_check...")
     try:
         clean_df = io.read_table("clean_lots")

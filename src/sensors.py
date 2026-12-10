@@ -1,6 +1,6 @@
 """Domain invariant sensors — run before training to verify data integrity.
 
-Implements §2.2 of AGENTS.md: temporal_split_validator and encoding_leakage_check.
+Provides temporal_split_validator, encoding_leakage_check, and universe_consistency_check.
 Call these from the notebook immediately after building splits / encoding features.
 """
 from __future__ import annotations

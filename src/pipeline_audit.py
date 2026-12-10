@@ -135,7 +135,7 @@ def run_audit(io: PlatformIO) -> dict[str, Any]:
     _check_regression_universe(reg_df)
     print("[GATE 2/5] PASS — regression_ready is strictly sold-only (0 non-sold / 0 buybacks)")
 
-    # ── [GATE 3/5] 8 Spec 04 artifacts present, readable, and 0 NaNs in predictions ──
+    # ── [GATE 3/5] 8 training artifacts present, readable, and 0 NaNs in predictions ──
     stacking_clf = io.read_joblib(io.resolve_model_path("stage1_final_model.joblib"))
     stacking_reg = io.read_joblib(io.resolve_model_path("stage2_final_model.joblib"))
     surrogate_clf = io.read_joblib(io.resolve_model_path("surrogate_clf_lgbm.joblib"))
@@ -186,7 +186,7 @@ def run_audit(io: PlatformIO) -> dict[str, Any]:
         bad_cols = {col: int(cnt) for col, cnt in nan_counts.items() if cnt > 0}
         if bad_cols:
             raise AssertionError(f"NaN values detected in {label}: {bad_cols}")
-    print("[GATE 3/5] PASS — all 8 Spec 04 artifacts loaded with 0 NaNs in predictions")
+    print("[GATE 3/5] PASS — all 8 training artifacts loaded with 0 NaNs in predictions")
 
     # ── [GATE 4/5] Quantitative Quality & Drift Gate (immutable thresholds) ──
     disc = classification_discrimination(

@@ -1,4 +1,4 @@
-"""Local unit tests for Spec 01: PlatformIO, CLI smoke entrypoints, and databricks.yml."""
+"""Local unit tests for PlatformIO, CLI entrypoints, and databricks.yml."""
 
 from __future__ import annotations
 

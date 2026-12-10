@@ -1,4 +1,4 @@
-"""Blocking leakage-gate and synthetic sabotage tests for Spec 03."""
+"""Blocking leakage-gate and synthetic sabotage tests."""
 
 from __future__ import annotations
 

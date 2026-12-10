@@ -1,11 +1,11 @@
-# ADR — Databricks Serverless & Unity Catalog MLOps Architecture (Specs 01–05)
+# ADR — Databricks Serverless & Unity Catalog MLOps Architecture (5-Stage Pipeline)
 
 ## 1. Context & Constraints
 - **Domain:** Two-stage hurdle pipeline for Tattersalls Autumn HIT Sale (2009–2025, 26,076 catalogued lots; Stage 1 `sold_to_third_party`, Stage 2 `log_price_detrended` on sold-only lots).
 - **Goal:** Industrialize the post-TFM research notebooks into a production Databricks Asset Bundle (`databricks.yml`) targeting **Databricks Serverless Free Edition** and **Unity Catalog** (`workspace.tattersalls_dev`), with **100% local CLI parity** (`uv run`) and zero dilution of temporal/statistical invariants.
 
-## 2. Five-Stage Pipeline Architecture (Specs 01–05)
-| Spec | Stage / Entrypoint | Responsibility | Key Outputs |
+## 2. Five-Stage Pipeline Architecture
+| Phase | Stage / Entrypoint | Responsibility | Key Outputs |
 |---|---|---|---|
 | **01** | `PlatformIO` & `databricks.yml` | Dual local/UC adapter, lazy Spark/SDK imports, DABs wheel job (`ALL_SUCCESS`) | `src/platform_io.py`, `src/cli.py`, `databricks.yml` |
 | **02** | `tfm-prep` & `tfm-features` | Raw cleaning, macro cache, 6 UC PIT Feature Tables, 3 model-ready Delta tables | `clean_lots`, `feat_*_yearly`, `classification_ready`, `regression_ready`, `inference_universe` |

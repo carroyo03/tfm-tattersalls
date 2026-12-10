@@ -836,7 +836,7 @@ print(f'  log_price_gns known : {inference_universe["log_price_gns"].notna().sum
 # %%
 # ── Data integrity sensors ──────────────────────────────────────────────
 # Validate temporal splits, target encoding anti-leakage, and universe consistency
-# before exporting to 04_Modeling. These checks enforce the invariants in AGENTS.md §2.2.
+# before exporting to 04_Modeling. These checks enforce temporal and leakage invariants.
 
 # Temporal split validation (uses constants defined in src.constants)
 train_split = df[df['sale_year'] <= TRAIN_MAX_YEAR]

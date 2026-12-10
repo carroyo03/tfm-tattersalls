@@ -1,4 +1,4 @@
-"""Unit and integration tests for Spec 04: Stage 1 & 2 training, MLflow, and UC Registry."""
+"""Unit and integration tests for Stage 1 & 2 training, MLflow, and UC Registry."""
 
 from __future__ import annotations
 

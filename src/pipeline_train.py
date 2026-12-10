@@ -865,7 +865,7 @@ def _train_surrogates(
     X_test: pd.DataFrame,
     XR_test: pd.DataFrame,
 ) -> tuple[lgb.LGBMRegressor, lgb.LGBMRegressor, float, float]:
-    """Train LightGBM surrogate explainers on OOT predictions for SHAP in Spec 05."""
+    """Train LightGBM surrogate explainers on OOT predictions for downstream SHAP auditing."""
     surrogate_clf = lgb.LGBMRegressor(**SURROGATE_LGBM_PARAMS)
     y_stack_clf = stacking_clf.predict_proba(X_test)[:, 1]
     surrogate_clf.fit(X_test, y_stack_clf)

@@ -1,4 +1,4 @@
-"""Unit, integration, and sabotage tests for Spec 05: Model Audit Gate & UC @champion."""
+"""Unit, integration, and sabotage tests for Model Audit Gate & UC @champion."""
 
 from __future__ import annotations
 

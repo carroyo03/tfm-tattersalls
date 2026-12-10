@@ -1,4 +1,4 @@
-"""Parity and integration tests for Spec 02: Data Prep & PIT Feature Store."""
+"""Parity and integration tests for Data Prep & PIT Feature Store."""
 
 from __future__ import annotations
 
