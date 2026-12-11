@@ -104,6 +104,8 @@ Raw CSV (26,076 lots)
 | Colour, foaled month — noise | Excluded from feature sets | Marginal effect <5%; captured by other variables |
 | Sire-dam combo — leakage risk | Excluded from regression; novelty proxy in classification | 90%+ singletons |
 
+**Known limitation**: macro variables use full-year averages. See [measured impact](docs/macro_leak_check.md).
+
 **Target encoding strategy**: M-estimate with expanding temporal window — each observation's encoding uses only data from years prior to its sale year. Global mean shrinkage factor `m=10` (price and sale-rate).
 
 **Feature selection**: Features reduced from 55 to **20 (classification)** and **12 (regression)** via cumulative permutation importance + redundancy diagnostic. See `03_FeatureEngineering` §8.5–8.7.

@@ -30,6 +30,7 @@ repomix*
 # Local docs (track only README evidence images)
 docs/*
 !docs/images/
+!docs/macro_leak_check.md
 
 # ── Data (too large / sensitive for version control) ──────────────────────────
 data/
